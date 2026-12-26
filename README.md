@@ -1,26 +1,26 @@
-# SOLAR DRIFT
+# STARLOCK ABYSS
 
-An OpenGL 3.3 Core + `pygame-ce` arcade twin-stick space action roguelite with a custom multi-pass HDR Bloom, Gravity-Warped Tactical Grid, Real-Time Shockwave Refraction, Instanced GPU SDF Particle Engine, and Procedural Stereo Synthwave Audio.
+An OpenGL 3.3 Core + `pygame-ce` neon-vector twin-stick space bullet-hell roguelite featuring multi-pass HDR Bloom, Gravity-Warped Tactical Grids, Real-Time Shockwave Refraction, Instanced GPU SDF Particles, and Procedural Stereo Synthwave Audio.
 
 ## How to Run
 ```bash
 python run_game.py
 ```
+Or double-click `Play_StarlockAbyss.bat`.
+
+## Core Modes & Features
+- **Campaign (5-Orbit Planetary Descent)**: 12 planetary sectors with 4 Difficulty Tiers (`EASY`, `MEDIUM`, `HARD`, `DEMONIC`), Orbit-3 Vanguard Mini-Bosses, and 3-Bar Multi-Phase Final Bosses with Prismatic Rainbow Phase 3 overdrive.
+- **Sovereign Hunt**: 10-stage all-bosses gauntlet alternating Mini-Bosses and Final Bosses with Squadron Team Buff drafts and Sovereign Shard rewards.
+- **Endless Abyss**: Borderless open-space multi-boss loops (Loop 1 = 1 Boss → Loop 2 = 2 Simultaneous Bosses → Loop 3 = 3 Simultaneous Bosses) with independent boss AI.
+- **12 Icon-Driven Run Modifiers & 22 Ships (5 Roles)**: Stack run modifiers to multiply Sovereign Shards and craft exclusive ships (`AEGIS-PRIME`, `CHRONOS-ZERO`), plus 12-hour rotating 5★ Wish Banners and Solo / 2P–4P Local Wi-Fi / Hotspot LAN Co-Op.
+- **Local Pilot Profile & Icon-First Loadout**: Editable callsign, geometric emblems, Run History, Achievements, and an icon-driven Pause Tactical Loadout.
 
 ## Controls
 - **Move**: `W A S D` or `Arrow Keys`
-- **Aim & Fire**: `Mouse` + `Left Click` (or press `F` to toggle Auto-Fire)
-- **Phase Dash (i-frames + Graze)**: `Space` or `Right Click`
-- **Solar Nova (Overdrive)**: `E` or `Q` or `Middle Click` when Overdrive reaches 100%
-- **Upgrade Draft Selection**: Click a card or press `1`, `2`, `3`
-- **Pause / Settings**: `Esc` or `P`
+- **Aim & Fire**: `Mouse` + `Left Click` (or toggle Auto-Fire in Settings)
+- **Phase Dash (i-frames)**: `Space` or `Left Shift`
+- **Ship Ultimate**: `Q` or `Right Click`
+- **Pulse Vent (Overheat Sweet-Spot)**: `R`
+- **Interact (Anchorage Hub)**: `E`
+- **Pause / Tactical Loadout & Settings**: `Esc`
 - **Fullscreen Toggle**: `F11`
-- **Quick Redeploy (Game Over)**: `R`
-
-## Highlights
-- **OpenGL 3.3 Core HDR Pipeline (`moderngl`)**: Procedural 3-layer starfield, solar nebula, real-time gravity-warped grid, separable 9-tap Gaussian Bloom, ACES filmic tone mapping, impact chromatic aberration, and real-time radial shockwave distortion.
-- **Instanced GPU Particle System**: Up to 4,096 vectorized SDF particles rendered in a single instanced draw call.
-- **Graze Slow-Mo & Solar Nova**: Phase-dash through enemy fire for micro-time dilation, dash refund, and Overdrive charge; unleash Solar Nova to vaporize all enemy bullets into magnetized gold crystals and enter Hyperflux.
-- **9 Stackable Roguelite Upgrades**: Heliox Split, Rail Piercer, Ricochet Prism, Seeker Salvo (homing missiles), Arc Conduit (chain lightning), Phase Discharge (EMP dash), Orbital Aegis Drones, Overclock Drive, and Solar Lattice.
-- **2 Multi-Phase Bosses**: *Helios Warden* (4 destructible orbiting shield pylons + Core Meltdown) and *Eclipse Seraph* (teleporting dash-slashes + overdrive volleys).
-- **Procedural Stereo Audio**: Synthesized at startup with `numpy` — zero external audio assets required.

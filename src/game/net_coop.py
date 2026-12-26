@@ -70,7 +70,7 @@ class LocalCoopSession:
                 now = time.time()
                 if now - last_bcast >= 1.5:
                     last_bcast = now
-                    msg = json.dumps({"game": "SABLE_ORRERY_V2", "host": callsign, "ip": self.host_ip, "port": LAN_TCP_PORT, "players": self.player_count}).encode("utf-8")
+                    msg = json.dumps({"game": "STARLOCK_ABYSS", "host": callsign, "ip": self.host_ip, "port": LAN_TCP_PORT, "players": self.player_count}).encode("utf-8")
                     try:
                         udp.sendto(msg, ("255.255.255.255", LAN_UDP_PORT))
                     except Exception:

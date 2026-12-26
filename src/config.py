@@ -1,12 +1,12 @@
-"""Global constants, HDR palettes, and persistent save manager for SABLE ORRERY V2."""
+"""Global constants, HDR palettes, and persistent save manager for STARLOCK ABYSS."""
 from __future__ import annotations
 
 import copy
 import json
 from pathlib import Path
 
-TITLE = "SABLE ORRERY"
-SUBTITLE = "THE ARCHIVIST PROTOCOL"
+TITLE = "STARLOCK ABYSS"
+SUBTITLE = "SOVEREIGN PROTOCOL"
 DEFAULT_WIDTH = 1280
 DEFAULT_HEIGHT = 720
 TARGET_FPS = 60

@@ -1,5 +1,9 @@
-"""SABLE ORRERY V2 — Main Application Loop (pygame-ce + ModernGL 3.3 Core)."""
+"""STARLOCK ABYSS — Main Application Loop (pygame-ce + ModernGL 3.3 Core)."""
 from __future__ import annotations
+
+import ctypes
+import sys
+from pathlib import Path
 
 import pygame
 
@@ -15,6 +19,21 @@ from src.game.net_coop import LocalCoopSession
 from src.game.world import GameWorld
 
 
+def _apply_window_icon() -> None:
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StarlockAbyss.Game")
+        except Exception:
+            pass
+    icon_path = Path(__file__).resolve().parent.parent / "assets" / "starlock_abyss_icon.png"
+    if icon_path.exists():
+        try:
+            icon_surf = pygame.image.load(str(icon_path))
+            pygame.display.set_icon(icon_surf)
+        except Exception:
+            pass
+
+
 def _create_gl_window(width: int, height: int, fullscreen: bool = False) -> pygame.Surface:
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
@@ -23,10 +42,11 @@ def _create_gl_window(width: int, height: int, fullscreen: bool = False) -> pyga
     flags = pygame.OPENGL | pygame.DOUBLEBUF | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
     surf = pygame.display.set_mode((width, height), flags)
     pygame.display.set_caption(f"{config.TITLE} — {config.SUBTITLE}")
+    _apply_window_icon()
     return surf
 
 
-class SableOrreryApp:
+class StarlockAbyssApp:
     def __init__(self) -> None:
         pygame.init()
         self.save_data = config.load_save_data()
@@ -613,7 +633,7 @@ class SableOrreryApp:
 
 
 def main() -> None:
-    SableOrreryApp().run()
+    StarlockAbyssApp().run()
 
 
 if __name__ == "__main__":

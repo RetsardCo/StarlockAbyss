@@ -1,4 +1,4 @@
-"""SABLE ORRERY V2 — Core Combat, Open-Space Terraria Bullet-Hell Bosses & Space Dungeons (+Y UP).
+"""STARLOCK ABYSS — Core Combat, Open-Space Bullet-Hell Bosses & Orbital Dungeons (+Y UP).
 
 Features:
 - Open-Space Free-Roam Boss Arena (no walls! Boss pursues/orbits player across open space)

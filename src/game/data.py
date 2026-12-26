@@ -1,4 +1,4 @@
-"""Complete game data catalog for SABLE ORRERY V2 (Bullet-Hell Polish Edition).
+"""Complete game data catalog for STARLOCK ABYSS.
 
 Contains:
 - 6 Tiered Gacha Ships (R / SR / SSR) with rarer rates & deliberate base fire rates

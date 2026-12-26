@@ -1,4 +1,4 @@
-"""Game entities for SABLE ORRERY V2 (strictly +Y UP world coordinates)."""
+"""Game entities for STARLOCK ABYSS (strictly +Y UP world coordinates)."""
 from __future__ import annotations
 
 import math
