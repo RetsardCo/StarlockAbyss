@@ -170,6 +170,9 @@ class GameWorld:
         self.hunt_stage: int = 0
         self.endless_loop: int = 1
         self.endless_boss_idx: int = 0
+        self.endless_phase: int = 0
+        self.endless_room_active: bool = False
+        self.endless_room_waves: list[list[str]] = []
         self.endless_bosses_slain: int = 0
         self.shards_earned: int = 0
         self.extra_bosses: list[Boss] = []
@@ -283,6 +286,9 @@ class GameWorld:
         self.hunt_stage = 0
         self.endless_loop = 1
         self.endless_boss_idx = 0
+        self.endless_phase = 0
+        self.endless_room_active = False
+        self.endless_room_waves = []
         self.endless_bosses_slain = 0
         self.endless_wave = 0
         self.endless_wave_delay = 0.0
@@ -413,36 +419,90 @@ class GameWorld:
             self._show_banner(self.cutscene_title, config.UI_ORANGE if is_mb else config.UI_CRIMSON, 2.4)
 
     def start_endless(self, ascension_heat: int = 0, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None) -> None:
-        """Launch ENDLESS ABYSS: Borderless multi-boss loop marathon (Loop 1 = 1 Boss -> Loop 2 = 2 Simultaneous Bosses -> Loop 3 = 3 Bosses!)."""
-        self.start_run(len(SECTORS) - 1, ascension_heat=ascension_heat, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players)
+        """Launch ENDLESS ABYSS: Infinite looping full run (Combat Room -> Vanguard Semi-Boss -> Loop-N Simultaneous Final Bosses) with all power intact!"""
+        self.start_run(0, ascension_heat=ascension_heat, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players)
         self.endless_mode = True
         self.is_open_boss_arena = True
         self.sector = dict(ENDLESS_SECTOR)
         self.endless_loop = 1
         self.endless_boss_idx = 0
+        self.endless_phase = 0
+        self.endless_room_active = False
+        self.endless_room_waves = []
         self.endless_bosses_slain = 0
         self.endless_wave = 0
         self.endless_wave_delay = 0.5
-        self._show_banner(f"ENDLESS ABYSS  —  LOOP 1  |  SHARDS x{self._shard_multiplier():.2f}", ENDLESS_SECTOR["accent_ui"], 2.6)
+        self._show_banner(f"ENDLESS ABYSS  —  LOOP 1  |  ROOMS -> SEMI-BOSS -> SOVEREIGNS", ENDLESS_SECTOR["accent_ui"], 2.8)
 
     def _spawn_endless_wave(self) -> None:
-        """Spawn borderless multi-boss encounter: Loop N spawns N simultaneous bosses with independent AI brains!"""
+        """Spawn next Endless Abyss stage: Phase 0 = Combat Room waves, Phase 1 = Vanguard Semi-Boss, Phase 2 = Loop-N Simultaneous Final Bosses!"""
         boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
         self.endless_wave += 1
         loop_n = self.endless_loop
-        b_count = min(4, loop_n + (1 if "mod_double_boss" in self.active_modifiers else 0))
-        scale = 0.68 + (loop_n - 1) * 0.35 + self.endless_boss_idx * 0.08
+        stage_i = self.endless_boss_idx
+        bid = boss_cycle[stage_i % len(boss_cycle)]
+
+        # PHASE 0: COMBAT ROOM (2 escalating waves of enemies scaled by Loop difficulty)
+        if self.endless_phase == 0:
+            pools = [
+                ["chaser", "shooter", "charger", "splitter"],
+                ["shooter", "charger", "sniper", "bulwark", "splitter"],
+                ["sniper", "bulwark", "artillery", "mine_layer", "aegis_medic"],
+                ["artillery", "aegis_medic", "phantom_blink", "sentinel", "mine_layer"],
+                ["phantom_blink", "sentinel", "aegis_medic", "bulwark", "artillery", "sniper"],
+            ]
+            pool = pools[min(len(pools) - 1, stage_i + (loop_n - 1))]
+            w1_cnt = min(14, 5 + stage_i + (loop_n - 1) * 2)
+            w2_cnt = min(16, 6 + stage_i + (loop_n - 1) * 2)
+            if "mod_big_swarm" in self.active_modifiers:
+                w1_cnt = min(18, int(w1_cnt * 1.4))
+                w2_cnt = min(20, int(w2_cnt * 1.4))
+            w1 = [random.choice(pool) for _ in range(w1_cnt)]
+            w2 = [random.choice(pool) for _ in range(w2_cnt)]
+            for kind in w1:
+                self._spawn_enemy(kind, edge_spawn=True)
+            self.endless_room_waves = [w2]
+            self.endless_room_active = True
+            self.sound.set_bgm("combat")
+            self._show_banner(f"LOOP {loop_n}  —  SECTOR {stage_i + 1}/5 COMBAT ROOM", config.UI_CYAN, 2.2)
+            return
+
+        # PHASE 1: VANGUARD SEMI-BOSS (plus escorts on Loop 2+)
+        if self.endless_phase == 1:
+            self.extra_bosses.clear()
+            self.boss = None
+            self.is_miniboss = True
+            scale = 0.72 + (loop_n - 1) * 0.70 + stage_i * 0.14
+            self._spawn_boss(bid, is_miniboss=True, extra_scale=scale)
+            if self.boss is not None:
+                self.boss.x = self.player.x
+                self.boss.y = self.player.y + 340.0
+                if loop_n >= 2:
+                    escorts = ["shooter", "aegis_medic", "sniper", "phantom_blink"]
+                    for _ in range(min(5, loop_n)):
+                        self._spawn_enemy(random.choice(escorts), edge_spawn=True)
+                self.cutscene_max = 1.75
+                self.cutscene_timer = 1.75
+                self.cutscene_title = f"LOOP {loop_n}  —  VANGUARD {stage_i + 1}/5"
+                self.cutscene_sub = self.boss.name
+                self.sound.set_bgm("boss")
+                self.sound.play("cutscene_boom", 0.90)
+                self._show_banner(f"LOOP {loop_n} SEMI-BOSS: {self.boss.name}", config.UI_ORANGE, 2.4)
+            return
+
+        # PHASE 2: FINAL BOSSES (Loop 1 = 1 Boss, Loop 2 = 2 Simultaneous Bosses, Loop 3 = 3 Bosses, etc.!)
+        b_count = min(5, loop_n + (1 if "mod_double_boss" in self.active_modifiers else 0))
+        scale = 0.74 + (loop_n - 1) * 0.62 + stage_i * 0.12
         self.extra_bosses.clear()
         self.boss = None
         self.is_miniboss = False
         names: list[str] = []
         for k in range(b_count):
-            bid = boss_cycle[(self.endless_boss_idx + k) % len(boss_cycle)]
+            cur_bid = boss_cycle[(stage_i + k) % len(boss_cycle)]
             ang = (math.pi * 0.5) + (k - (b_count - 1) * 0.5) * 0.85
-            bx = self.player.x + math.cos(ang) * 380.0
-            by = self.player.y + math.sin(ang) * 380.0
-            b = self._create_boss_instance(bid, is_miniboss=False, x=bx, y=by, extra_scale=scale)
-            # Offset choreography step so simultaneous bosses weave distinct independent attack rhythms
+            bx = self.player.x + math.cos(ang) * 390.0
+            by = self.player.y + math.sin(ang) * 390.0
+            b = self._create_boss_instance(cur_bid, is_miniboss=False, x=bx, y=by, extra_scale=scale)
             b.pattern_idx = k * 2
             b.attack_cd = 0.65 + k * 0.55
             if k == 0:
@@ -453,7 +513,7 @@ class GameWorld:
         self.cutscene_max = 2.0
         self.cutscene_timer = 2.0
         self.cutscene_title = f"LOOP {loop_n}  —  {' & '.join(names[:2])}" if b_count > 1 else f"LOOP {loop_n}  —  {names[0]}"
-        self.cutscene_sub = f"{b_count} SIMULTANEOUS SOVEREIGNS  |  STAGE {self.endless_boss_idx + 1}/5"
+        self.cutscene_sub = f"{b_count} SIMULTANEOUS SOVEREIGNS  |  SECTOR {stage_i + 1}/5"
         self.sound.set_bgm("boss")
         self.sound.play("cutscene_boom", 1.0)
         self._show_banner(self.cutscene_title, config.UI_CRIMSON, 2.6)
@@ -654,7 +714,13 @@ class GameWorld:
         sec_scale = 1.0 + self.dungeon.sector_idx * 0.52
         orbit_scale = 1.0 + (self.dungeon.orbit - 1) * 0.28
         for _ in range(12):
-            if edge_spawn:
+            if self.is_open_boss_arena:
+                ang = random.uniform(0, math.tau)
+                dist = random.uniform(350.0, 470.0)
+                x = self.player.x + math.cos(ang) * dist
+                y = self.player.y + math.sin(ang) * dist
+                break
+            elif edge_spawn:
                 ang = random.uniform(0, math.tau)
                 x = max(-config.ARENA_HALF_W + 70, min(config.ARENA_HALF_W - 70, self.player.x + math.cos(ang) * 420))
                 y = max(-config.ARENA_HALF_H + 70, min(config.ARENA_HALF_H - 70, self.player.y + math.sin(ang) * 340))
@@ -681,7 +747,10 @@ class GameWorld:
             heat_spd *= 1.35
         # Smooth Early Curve: Orbit-1 is snappier without modules (1.12x), scaling steeper on Orbits 2-5!
         orbit_base = 1.12 if self.dungeon.orbit == 1 else (1.28 + (self.dungeon.orbit - 2) * 0.16)
-        hp = spec["hp"] * sec_scale * orbit_scale * heat_hp * orbit_base
+        endless_hp = (1.0 + (self.endless_loop - 1) * 0.85 + self.endless_boss_idx * 0.14) if self.endless_mode else 1.0
+        if self.endless_mode:
+            heat_spd *= (1.0 + (self.endless_loop - 1) * 0.08)
+        hp = spec["hp"] * sec_scale * orbit_scale * heat_hp * orbit_base * endless_hp
         rad = spec["radius"] * (1.45 if "mod_titan_hulls" in self.active_modifiers else 1.0)
         self.enemies.append(Enemy(
             x=x, y=y, kind=kind, hp=hp, max_hp=hp,
@@ -2922,24 +2991,39 @@ class GameWorld:
             for bl in self.bullets:
                 if not bl.friendly:
                     bl.alive = False
-            # 1. ENDLESS ABYSS MULTI-BOSS LOOP PROGRESSION
+            # 1. ENDLESS ABYSS FULL-LOOP PROGRESSION (Room -> Semi-Boss -> Loop-N Final Bosses -> Loop Again!)
             if self.endless_mode:
-                self.endless_bosses_slain += 1
                 smul = self._shard_multiplier()
-                shard_gain = max(1, int(round((2 + self.endless_loop) * smul)))
+                hmul = self._diff_spec().get("heal_mul", 0.90)
+                if self.endless_phase == 1:
+                    # Vanguard Semi-Boss defeated -> Team Buff + advance to Final Bosses!
+                    self.is_miniboss = False
+                    shard_gain = max(1, int(round((1 + self.endless_loop) * smul)))
+                    self.shards_earned += shard_gain
+                    self.aether_earned += int((55 + self.endless_loop * 20) * self.player.gold_mul)
+                    self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.15 * hmul)
+                    self.endless_phase = 2
+                    self.endless_wave_delay = 1.3
+                    self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS)))
+                    self._show_banner(f"VANGUARD SLAIN  +{shard_gain} SHARDS  —  SOVEREIGNS INCOMING", config.UI_ORANGE, 2.5)
+                    return
+                # Final Boss(es) defeated -> Major Team Buff + next Sector (or Loop N+1 with power intact!)
+                self.endless_bosses_slain += 1
+                shard_gain = max(2, int(round((3 + self.endless_loop * 2) * smul)))
                 self.shards_earned += shard_gain
                 self.cores_earned += 1
-                self.aether_earned += int((95 + self.endless_loop * 35) * self.player.gold_mul)
-                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.22)
+                self.aether_earned += int((95 + self.endless_loop * 40) * self.player.gold_mul)
+                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.22 * hmul)
+                self.endless_phase = 0
                 self.endless_boss_idx += 1
                 loop_done = False
                 if self.endless_boss_idx >= 5:
                     self.endless_boss_idx = 0
                     self.endless_loop += 1
                     loop_done = True
-                self.endless_wave_delay = 1.4
-                self.pending_team_buff = list(MAJOR_TEAM_BUFFS) if loop_done else random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS)))
-                self._show_banner(f"LOOP {self.endless_loop} UNLOCKED! +{shard_gain} SHARDS" if loop_done else f"BOSS SLAIN  +{shard_gain} SHARDS", config.UI_GOLD, 2.6)
+                self.endless_wave_delay = 1.5
+                self.pending_team_buff = list(MAJOR_TEAM_BUFFS)
+                self._show_banner(f"LOOP {self.endless_loop} BEGINS! DIFFICULTY UP  +{shard_gain} SHARDS" if loop_done else f"SOVEREIGN SLAIN  +{shard_gain} SHARDS", config.UI_GOLD, 2.8)
                 return
             # 2. SOVEREIGN HUNT ALL-BOSSES GAUNTLET
             if self.sovereign_hunt_mode:
@@ -3020,7 +3104,8 @@ class GameWorld:
         p.combo_mult = max(1.0, min(8.0, round(1.0 + p.combo_count * (0.15 * p.combo_bonus), 2)))
         diff = self._diff_spec()
         mod_dmg = (1.5 if "mod_x2_diff" in self.active_modifiers else 1.0) * (1.55 if "mod_glass" in self.active_modifiers else 1.0)
-        dmg_scale = (1.0 + self.dungeon.sector_idx * 0.15 + (self.dungeon.orbit - 1) * 0.09 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg
+        loop_dmg = (1.0 + (self.endless_loop - 1) * 0.35) if self.endless_mode else 1.0
+        dmg_scale = (1.0 + self.dungeon.sector_idx * 0.15 + (self.dungeon.orbit - 1) * 0.09 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg * loop_dmg
         dmg = max(max(8.0, raw_dmg * 0.35), raw_dmg * dmg_scale * (1.0 - p.armor))
         p.hp = max(0.0, p.hp - dmg)
         p.invuln = 0.55
@@ -3351,6 +3436,30 @@ class GameWorld:
             return
         if self.endless_mode:
             if not self.enemies and not self._all_bosses():
+                if self.endless_room_waves:
+                    if self.pending_wave_delay <= 0.0:
+                        self.pending_wave_delay = 0.65
+                        self._show_banner("REINFORCEMENTS INCOMING!", config.UI_ORANGE, 0.9)
+                    else:
+                        self.pending_wave_delay -= dt
+                        if self.pending_wave_delay <= 0.0:
+                            nxt_wave = self.endless_room_waves.pop(0)
+                            for kind in nxt_wave:
+                                self._spawn_enemy(kind, edge_spawn=True)
+                            self.sound.play("boss_warn", 0.55)
+                    return
+                if self.endless_room_active:
+                    self.endless_room_active = False
+                    self.aether_earned += int((14 + self.endless_loop * 6) * self.player.gold_mul)
+                    if self.player.room_heal > 0:
+                        rheal = self.player.room_heal * self._diff_spec().get("heal_mul", 0.90)
+                        self.player.hp = min(self.player.max_hp, self.player.hp + rheal)
+                    self.endless_phase = 1
+                    self.endless_wave_delay = 1.2
+                    self.pending_draft = self._build_draft_cards()
+                    self.sound.play("graze", 0.85)
+                    self._show_banner(f"ROOM CLEARED  —  VANGUARD SEMI-BOSS INCOMING", config.UI_MINT, 2.0)
+                    return
                 if self.endless_wave_delay > 0.0:
                     self.endless_wave_delay -= dt
                 else:
