@@ -7,9 +7,11 @@ import pygame
 from src import config
 from src.engine.camera import Camera
 from src.game import icons
+import colorsys
 from src.game.data import (
     ACHIEVEMENTS,
     BOSS_TYPES,
+    DIFFICULTY_TIERS,
     DRAFT_RARITIES,
     DUAL_FUSIONS,
     ENEMY_TYPES,
@@ -19,19 +21,26 @@ from src.game.data import (
     GACHA_PITY_SSR,
     GACHA_SOFT_PITY_SSR,
     HULL_MUTATORS,
+    MAJOR_TEAM_BUFFS,
     PAINT_ORDER,
     RELICS,
+    RUN_MODIFIERS,
     SECTORS,
+    SHARD_EXCLUSIVE_SHIPS,
     SHIP_ORDER,
     SHIP_PAINTS,
     SHIP_PARTS,
+    SHIP_ROLE_MAP,
+    SHIP_ROLES,
     SHIP_SKINS,
     SHIPS,
     SKILL_TREE,
     SKIN_ORDER,
+    TEAM_BUFFS,
     UPGRADES,
     WINGMATE_ROLE_BONUSES,
     compute_meta_bonuses,
+    get_active_banner_rotation,
     part_upgrade_cost,
 )
 from src.game.hub import HUB_ROOMS, HUB_STATIONS, AnchorageHub
@@ -43,6 +52,11 @@ RARITY_COLS = {
     "EPIC": config.UI_VIOLET,
     "MYTHIC": config.UI_GOLD,
 }
+
+
+def _rainbow_col(t: float, offset: float = 0.0) -> tuple[int, int, int]:
+    r, g, b = colorsys.hsv_to_rgb((t * 0.45 + offset) % 1.0, 0.88, 1.0)
+    return (int(r * 255), int(g * 255), int(b * 255))
 
 
 class HUD:
@@ -173,9 +187,93 @@ class HUD:
         if not disabled:
             self.buttons.append((rect, action, payload))
 
+    def _draw_shard_glyph(self, cx: int, cy: int, r: int = 8, col: tuple[int, int, int] = (255, 92, 188)) -> None:
+        pts = [(cx, cy - r), (cx + int(r * 0.72), cy), (cx, cy + r), (cx - int(r * 0.72), cy)]
+        pygame.draw.polygon(self.surface, col, pts)
+        pygame.draw.polygon(self.surface, (255, 235, 250), pts, 1)
+        pygame.draw.line(self.surface, (255, 255, 255), (cx, cy - r + 2), (cx, cy + r - 2), 1)
+
+    def _draw_stat_glyph(self, kind: str, cx: int, cy: int, r: int, col: tuple[int, int, int]) -> None:
+        if kind == "HP":
+            pygame.draw.rect(self.surface, col, (cx - r // 3, cy - r + 1, r * 2 // 3, r * 2 - 2), border_radius=1)
+            pygame.draw.rect(self.surface, col, (cx - r + 1, cy - r // 3, r * 2 - 2, r * 2 // 3), border_radius=1)
+        elif kind == "DMG":
+            pygame.draw.polygon(self.surface, col, [(cx, cy - r), (cx + r - 1, cy + r - 2), (cx, cy + r // 3), (cx - r + 1, cy + r - 2)], 2)
+        elif kind == "ROF":
+            for dx in (-4, 0, 4):
+                pygame.draw.line(self.surface, col, (cx + dx, cy - r + 2), (cx + dx, cy + r - 2), 2)
+        elif kind == "CRIT":
+            pygame.draw.circle(self.surface, col, (cx, cy), r - 2, 1)
+            pygame.draw.line(self.surface, col, (cx - r, cy), (cx + r, cy), 1)
+            pygame.draw.line(self.surface, col, (cx, cy - r), (cx, cy + r), 1)
+        elif kind == "SPD":
+            pygame.draw.polygon(self.surface, col, [(cx - r + 1, cy - r + 2), (cx + 2, cy), (cx - r + 1, cy + r - 2)], 2)
+            pygame.draw.polygon(self.surface, col, [(cx, cy - r + 2), (cx + r - 1, cy), (cx, cy + r - 2)], 2)
+        elif kind == "LEECH":
+            pygame.draw.polygon(self.surface, col, [(cx, cy - r), (cx + r - 2, cy + 2), (cx, cy + r), (cx - r + 2, cy + 2)], 2)
+        elif kind == "ARMOR":
+            pygame.draw.polygon(self.surface, col, [(cx - r + 1, cy - r + 2), (cx + r - 1, cy - r + 2), (cx + r - 2, cy + 2), (cx, cy + r), (cx - r + 2, cy + 2)], 2)
+        else:  # PIERCE
+            pygame.draw.line(self.surface, col, (cx - r, cy + r - 2), (cx + r, cy - r + 2), 2)
+            pygame.draw.circle(self.surface, col, (cx + r - 2, cy - r + 3), 2)
+
+    def _draw_mod_glyph(self, mod_id: str, cx: int, cy: int, r: int, col: tuple[int, int, int]) -> None:
+        if mod_id == "mod_fog":
+            pygame.draw.circle(self.surface, col, (cx, cy), r, 1)
+            pygame.draw.circle(self.surface, col, (cx, cy), max(3, r // 2), 2)
+            pygame.draw.circle(self.surface, (255, 255, 255), (cx, cy), 2)
+        elif mod_id == "mod_siege_laser":
+            pygame.draw.line(self.surface, col, (cx - r, cy), (cx + r, cy), 3)
+            pygame.draw.circle(self.surface, (255, 255, 255), (cx, cy), 4)
+        elif mod_id == "mod_ghost_coop":
+            pygame.draw.circle(self.surface, col, (cx, cy - 2), r - 2, 1)
+            pygame.draw.line(self.surface, col, (cx - r + 3, cy + r - 2), (cx + r - 3, cy + r - 2), 2)
+        elif mod_id == "mod_big_bullets":
+            pygame.draw.circle(self.surface, col, (cx, cy), r - 1, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), max(3, r // 2))
+        elif mod_id == "mod_fast_enemies":
+            pygame.draw.polygon(self.surface, col, [(cx - r + 1, cy - r + 3), (cx + 1, cy), (cx - r + 1, cy + r - 3)], 2)
+            pygame.draw.polygon(self.surface, col, [(cx + 1, cy - r + 3), (cx + r, cy), (cx + 1, cy + r - 3)], 2)
+        elif mod_id == "mod_big_swarm":
+            for ox, oy in [(-5, -4), (5, -4), (0, 2), (-5, 6), (5, 6)]:
+                pygame.draw.circle(self.surface, col, (cx + ox, cy + oy), 2)
+        elif mod_id == "mod_titan_hulls":
+            pts = [(cx, cy - r), (cx + r, cy - r // 2), (cx + r, cy + r // 2), (cx, cy + r), (cx - r, cy + r // 2), (cx - r, cy - r // 2)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+        elif mod_id == "mod_double_boss":
+            pygame.draw.polygon(self.surface, col, [(cx - 5, cy - 6), (cx - 1, cy + 5), (cx - 9, cy + 5)], 2)
+            pygame.draw.polygon(self.surface, col, [(cx + 5, cy - 6), (cx + 9, cy + 5), (cx + 1, cy + 5)], 2)
+        elif mod_id == "mod_x2_diff":
+            pygame.draw.line(self.surface, col, (cx - r + 2, cy - r + 2), (cx + r - 2, cy + r - 2), 2)
+            pygame.draw.line(self.surface, col, (cx + r - 2, cy - r + 2), (cx - r + 2, cy + r - 2), 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), r, 1)
+        elif mod_id == "mod_glass":
+            pygame.draw.polygon(self.surface, col, [(cx, cy - r), (cx + r - 2, cy), (cx, cy + r), (cx - r + 2, cy)], 2)
+            pygame.draw.line(self.surface, col, (cx - 3, cy - 4), (cx + 3, cy + 4), 1)
+        elif mod_id == "mod_ricochet":
+            pygame.draw.lines(self.surface, col, False, [(cx - r + 2, cy + r - 3), (cx, cy - r + 3), (cx + r - 2, cy + r - 3)], 2)
+        else:  # mod_zero_g
+            pygame.draw.ellipse(self.surface, col, (cx - r, cy - r // 2, r * 2, r), 2)
+            pygame.draw.circle(self.surface, (255, 255, 255), (cx, cy), 3)
+
+    def _draw_emblem_glyph(self, emblem_id: int, cx: int, cy: int, r: int, col: tuple[int, int, int]) -> None:
+        if emblem_id == 0:
+            icons.draw_star5(self.surface, cx, cy, r, col, filled=True)
+        elif emblem_id == 1:
+            pts = [(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), max(3, r // 3))
+        elif emblem_id == 2:
+            pts = [(cx, cy - r), (cx + r, cy + r - 2), (cx, cy + r // 3), (cx - r, cy + r - 2)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+        else:
+            pygame.draw.circle(self.surface, col, (cx, cy), r, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), max(3, r // 2), 1)
+
     def _draw_currency_pills(self, right_x: int, cy: int, save_data: dict) -> int:
         cores = save_data.get("starlight_cores", 0)
         aeth = save_data.get("aetherium", 0)
+        shards = save_data.get("sovereign_shards", 0)
 
         c_txt = self.f_bold.render(str(cores), True, config.UI_VIOLET)
         cw = c_txt.get_width() + 36
@@ -192,7 +290,16 @@ class HUD:
         pygame.draw.rect(self.surface, config.UI_GOLD, a_rect, 1, border_radius=15)
         icons.draw_aether_icon(self.surface, a_rect.x + 15, cy, 8)
         self.surface.blit(a_txt, (a_rect.x + 28, cy - a_txt.get_height() // 2))
-        return a_rect.x
+
+        s_col = (255, 92, 188)
+        s_txt = self.f_bold.render(str(shards), True, s_col)
+        sw = s_txt.get_width() + 36
+        s_rect = pygame.Rect(a_rect.x - 10 - sw, cy - 15, sw, 30)
+        pygame.draw.rect(self.surface, (38, 16, 36, 235), s_rect, border_radius=15)
+        pygame.draw.rect(self.surface, s_col, s_rect, 1, border_radius=15)
+        self._draw_shard_glyph(s_rect.x + 15, cy, 7, s_col)
+        self.surface.blit(s_txt, (s_rect.x + 28, cy - s_txt.get_height() // 2))
+        return s_rect.x
 
     def _modal_frame(self, title: str, station_id: str, accent, save_data: dict, mouse_pos: tuple[int, int]) -> pygame.Rect:
         dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
@@ -386,7 +493,7 @@ class HUD:
             self._button(pygame.Rect(rect.x + 24, y_nav + 54, bw_half, 38), "TITLE SCREEN", "to_title", None, config.UI_GOLD, mouse_pos)
             self._button(pygame.Rect(rect.x + 36 + bw_half, y_nav + 54, bw_half, 38), "QUIT GAME", "quit", None, config.UI_CRIMSON, mouse_pos)
 
-        # Right Column: Live Player Stats, Equipped Modules & Possible Combinations!
+        # Right Column: ICON-FIRST Tactical Loadout (Stat Icon Chips + Module Icon Grid + Visual Combo Icons!)
         if show_loadout and world is not None:
             p = world.player
             rx = rect.x + left_w + 10
@@ -394,84 +501,134 @@ class HUD:
             rpanel = pygame.Rect(rx, rect.y + 74, rw, rect.bottom - 20 - (rect.y + 74))
             self._panel(rpanel, border_col=config.UI_GOLD, fill=(14, 18, 34, 236), radius=10)
 
-            # 1. Pilot Stats Telemetry Strip
+            # 1. Compact Header + Ship Role Pill + Vector-Icon Stat Chips
             rm_m, rm_s = divmod(int(world.run_time), 60)
-            self.surface.blit(self.f_bold.render(f"PILOT TELEMETRY  |  ORBIT {world.dungeon.orbit_code}  |  TIME {rm_m:02d}:{rm_s:02d}", True, config.UI_GOLD), (rpanel.x + 14, rpanel.y + 10))
+            role_k = SHIP_ROLE_MAP.get(p.ship_id, "ASSASSIN")
+            role_d = SHIP_ROLES.get(role_k, SHIP_ROLES["ASSASSIN"])
+            mode_lbl = f"HUNT {world.hunt_stage}/10" if getattr(world, "sovereign_hunt_mode", False) else (f"LOOP {getattr(world, 'endless_loop', 1)}" if world.endless_mode else f"ORBIT {world.dungeon.orbit_code}")
+            self.surface.blit(self.f_bold.render(f"{mode_lbl}  |  {rm_m:02d}:{rm_s:02d}", True, config.UI_GOLD), (rpanel.x + 14, rpanel.y + 10))
+            rp_pill = pygame.Rect(rpanel.right - 118, rpanel.y + 8, 104, 20)
+            pygame.draw.rect(self.surface, (*role_d["col"], 38), rp_pill, border_radius=6)
+            pygame.draw.rect(self.surface, role_d["col"], rp_pill, 1, border_radius=6)
+            rt_s = self.f_small.render(role_k, True, role_d["col"])
+            self.surface.blit(rt_s, rt_s.get_rect(center=rp_pill.center))
+
             stat_items = [
                 ("HP", f"{int(p.hp)}/{int(p.max_hp)}", config.UI_MINT),
                 ("DMG", f"{int(p.damage)}", config.UI_CYAN),
                 ("ROF", f"{p.fire_rate:.1f}/s", config.UI_CYAN),
                 ("CRIT", f"{int(p.crit_chance * 100)}%", config.UI_GOLD),
                 ("SPD", f"{int(p.speed)}", config.UI_TEXT),
-                ("LEECH", f"{p.life_steal * 100:.1f}%", config.UI_VIOLET),
+                ("LEECH", f"{p.life_steal * 100:.0f}%", config.UI_VIOLET),
                 ("ARMOR", f"{int(p.armor * 100)}%", config.UI_MINT),
                 ("PIERCE", f"{p.pierce}", config.UI_ORANGE),
             ]
-            scw = (rpanel.w - 28) // 4
+            cw_s = (rpanel.w - 28 - 18) // 4
             for idx, (sk, sv, sc) in enumerate(stat_items):
-                sx = rpanel.x + 14 + (idx % 4) * scw
-                sy = rpanel.y + 34 + (idx // 4) * 22
-                self.surface.blit(self.f_small.render(f"{sk}: ", True, config.UI_MUTED), (sx, sy))
-                self.surface.blit(self.f_small.render(sv, True, sc), (sx + 48, sy))
+                sx = rpanel.x + 14 + (idx % 4) * (cw_s + 6)
+                sy = rpanel.y + 34 + (idx // 4) * 30
+                chip = pygame.Rect(sx, sy, cw_s, 25)
+                pygame.draw.rect(self.surface, (20, 26, 44, 220), chip, border_radius=6)
+                pygame.draw.rect(self.surface, (*sc[:3], 120), chip, 1, border_radius=6)
+                self._draw_stat_glyph(sk, chip.x + 13, chip.centery, 6, sc)
+                self.surface.blit(self.f_small.render(sv, True, sc), (chip.x + 26, chip.centery - 7))
 
-            if world.active_counter_tag:
-                self.surface.blit(self.f_small.render(f"ACTIVE AI {world.active_counter_tag}", True, config.UI_ORANGE), (rpanel.x + 14, rpanel.y + 82))
-
-            # 2. Equipped Modules Grid
-            my = rpanel.y + 106
+            # 2. Equipped Modules Icon Grid (2 Rows x 6 Columns with L# Badges + Hover Tooltip!)
+            my = rpanel.y + 104
             pygame.draw.line(self.surface, (42, 56, 86), (rpanel.x + 12, my - 6), (rpanel.right - 12, my - 6), 1)
-            hull_lbl = HULL_MUTATORS.get(p.hull_mutator, {}).get("name", "NONE") if p.hull_mutator else "NONE"
-            self.surface.blit(self.f_bold.render(f"EQUIPPED MODULES ({len(p.upgrades)})  |  HULL: {hull_lbl}", True, config.UI_CYAN), (rpanel.x + 14, my))
+            hull_lbl = HULL_MUTATORS.get(p.hull_mutator, {}).get("name", "BASE") if p.hull_mutator else "BASE"
+            self.surface.blit(self.f_small.render(f"MODULES ({len(p.upgrades)})  |  HULL: {hull_lbl}", True, config.UI_CYAN), (rpanel.x + 14, my))
             mods = sorted(p.upgrades.items(), key=lambda kv: (-kv[1], kv[0]))
+            hovered_mod: tuple[str, int, dict] | None = None
             if not mods:
-                self.surface.blit(self.f_small.render("No combat modules drafted yet. Level up to install modules!", True, config.UI_MUTED), (rpanel.x + 14, my + 24))
+                self.surface.blit(self.f_small.render("Level up to install combat module icons here.", True, config.UI_MUTED), (rpanel.x + 14, my + 28))
             else:
-                mcw = (rpanel.w - 28) // 2
-                for i, (mid, mlv) in enumerate(mods[:10]):
+                tile_s = 56
+                gap_m = 10
+                cols_m = max(1, (rpanel.w - 28 + gap_m) // (tile_s + gap_m))
+                for i, (mid, mlv) in enumerate(mods[:cols_m * 2]):
                     md = UPGRADES.get(mid, {})
                     mcol = config.UI_GOLD if md.get("kind") == "boss_sig" else (config.UI_VIOLET if md.get("kind") == "pact" else (config.UI_CYAN if md.get("kind") == "weapon" else config.UI_MINT))
-                    mx = rpanel.x + 14 + (i % 2) * mcw
-                    myy = my + 24 + (i // 2) * 22
-                    self.surface.blit(self.f_small.render(f"{md.get('name', mid)}  LV {mlv}/{md.get('max_lv', 5)}", True, mcol), (mx, myy))
+                    tx = rpanel.x + 14 + (i % cols_m) * (tile_s + gap_m)
+                    ty = my + 20 + (i // cols_m) * (tile_s + 8)
+                    tr = pygame.Rect(tx, ty, tile_s, tile_s)
+                    hov = tr.collidepoint(mouse_pos)
+                    pygame.draw.rect(self.surface, (26, 36, 60) if hov else (18, 24, 42), tr, border_radius=9)
+                    pygame.draw.rect(self.surface, config.UI_GOLD if hov else mcol, tr, 2 if hov else 1, border_radius=9)
+                    icons.draw_upgrade_icon(self.surface, mid, tr.centerx, tr.centery - 4, 15, mcol)
+                    badge = pygame.Rect(tr.right - 22, tr.bottom - 16, 20, 14)
+                    pygame.draw.rect(self.surface, mcol, badge, border_radius=4)
+                    bl = self.f_small.render(f"L{mlv}", True, (10, 14, 24))
+                    self.surface.blit(bl, bl.get_rect(center=badge.center))
+                    if hov:
+                        hovered_mod = (mid, mlv, md)
 
-            # 3. Possible Combinations (Evolutions & Dual Fusions)
+            # 3. Visual Evolution & Fusion Icon Recipes ([Icon A] + [Icon B] -> [Evo Icon])
             cy = rpanel.y + 252
             pygame.draw.line(self.surface, (42, 56, 86), (rpanel.x + 12, cy - 6), (rpanel.right - 12, cy - 6), 1)
-            self.surface.blit(self.f_bold.render("POSSIBLE COMBINATIONS (EVOLUTIONS & FUSIONS)", True, config.UI_GOLD), (rpanel.x + 14, cy))
-            combos: list[tuple[str, str, tuple[int, int, int]]] = []
+            self.surface.blit(self.f_small.render("SYNERGY MATRIX  (ICON RECIPES)", True, config.UI_GOLD), (rpanel.x + 14, cy))
+            icon_combos: list[tuple[str, int, int, str, int, int, str, str, tuple[int, int, int]]] = []
             for eid, ev in EVOLUTIONS.items():
                 w_lv = p.upgrades.get(ev["weapon"], 0)
                 p_lv = p.upgrades.get(ev["passive"], 0)
                 if eid in p.evolutions:
-                    combos.append((ev["name"], "FORGED!", config.UI_GOLD))
+                    icon_combos.append((ev["weapon"], 5, 5, ev["passive"], 1, 1, eid, f"{ev['name']} [OK]", config.UI_GOLD))
                 elif w_lv >= 5 and p_lv >= 1:
-                    combos.append((ev["name"], "READY IN NEXT DRAFT!", config.UI_MINT))
+                    icon_combos.append((ev["weapon"], w_lv, 5, ev["passive"], p_lv, 1, eid, f"{ev['name']} [READY]", config.UI_MINT))
                 elif w_lv > 0 or p_lv > 0:
-                    wn = UPGRADES.get(ev["weapon"], {}).get("name", ev["weapon"])
-                    pn = UPGRADES.get(ev["passive"], {}).get("name", ev["passive"])
-                    combos.append((ev["name"], f"{wn} ({w_lv}/5) + {pn} ({p_lv}/1)", config.UI_CYAN if w_lv > 0 and p_lv > 0 else config.UI_TEXT))
+                    icon_combos.append((ev["weapon"], w_lv, 5, ev["passive"], p_lv, 1, eid, ev["name"], config.UI_CYAN if (w_lv > 0 and p_lv > 0) else config.UI_MUTED))
             for fid, fu in DUAL_FUSIONS.items():
                 a_lv = p.upgrades.get(fu["weapon_a"], 0)
                 b_lv = p.upgrades.get(fu["weapon_b"], 0)
                 if fid in p.evolutions:
-                    combos.append((fu["name"], "FUSION FORGED!", config.UI_GOLD))
+                    icon_combos.append((fu["weapon_a"], 3, 3, fu["weapon_b"], 3, 3, fid, f"{fu['name']} [OK]", config.UI_GOLD))
                 elif a_lv >= 3 and b_lv >= 3:
-                    combos.append((fu["name"], "FUSION READY IN DRAFT!", config.UI_MINT))
+                    icon_combos.append((fu["weapon_a"], a_lv, 3, fu["weapon_b"], b_lv, 3, fid, f"{fu['name']} [READY]", config.UI_MINT))
                 elif a_lv > 0 or b_lv > 0:
-                    an = UPGRADES.get(fu["weapon_a"], {}).get("name", fu["weapon_a"])
-                    bn = UPGRADES.get(fu["weapon_b"], {}).get("name", fu["weapon_b"])
-                    combos.append((fu["name"], f"{an} ({a_lv}/3) + {bn} ({b_lv}/3)", config.UI_VIOLET))
-            if not combos:
-                self.surface.blit(self.f_small.render("Draft any Weapon or Passive to preview its Evolution pair here.", True, config.UI_MUTED), (rpanel.x + 14, cy + 26))
+                    icon_combos.append((fu["weapon_a"], a_lv, 3, fu["weapon_b"], b_lv, 3, fid, fu["name"], config.UI_VIOLET))
+
+            if not icon_combos:
+                self.surface.blit(self.f_small.render("Draft any Weapon or Passive to reveal visual evolution paths.", True, config.UI_MUTED), (rpanel.x + 14, cy + 28))
             else:
-                for i, (cn, req, ccol) in enumerate(combos[:9]):
-                    yy = cy + 24 + i * 21
-                    self.surface.blit(self.f_small.render(f"{cn}:  {req}", True, ccol), (rpanel.x + 14, yy))
+                col_w_c = (rpanel.w - 28 - 10) // 2
+                for i, (id_a, lva, ma, id_b, lvb, mb, id_res, rname, rcol) in enumerate(icon_combos[:10]):
+                    cx_c = rpanel.x + 14 + (i % 2) * (col_w_c + 10)
+                    cy_c = cy + 20 + (i // 2) * 36
+                    row_r = pygame.Rect(cx_c, cy_c, col_w_c, 32)
+                    pygame.draw.rect(self.surface, (18, 24, 42, 220), row_r, border_radius=7)
+                    pygame.draw.rect(self.surface, (*rcol[:3], 130), row_r, 1, border_radius=7)
+                    # Icon A
+                    icons.draw_upgrade_icon(self.surface, id_a, row_r.x + 16, row_r.centery, 9, config.UI_CYAN if lva > 0 else (72, 82, 102))
+                    self.surface.blit(self.f_small.render(f"{lva}/{ma}", True, config.UI_TEXT if lva >= ma else config.UI_MUTED), (row_r.x + 28, row_r.centery - 7))
+                    self.surface.blit(self.f_small.render("+", True, config.UI_MUTED), (row_r.x + 50, row_r.centery - 7))
+                    # Icon B
+                    icons.draw_upgrade_icon(self.surface, id_b, row_r.x + 68, row_r.centery, 9, config.UI_MINT if lvb > 0 else (72, 82, 102))
+                    self.surface.blit(self.f_small.render(f"{lvb}/{mb}", True, config.UI_TEXT if lvb >= mb else config.UI_MUTED), (row_r.x + 80, row_r.centery - 7))
+                    self.surface.blit(self.f_small.render(">", True, rcol), (row_r.x + 102, row_r.centery - 7))
+                    # Result Icon + Short Name
+                    icons.draw_upgrade_icon(self.surface, id_res, row_r.x + 120, row_r.centery, 9, rcol)
+                    short_nm = rname[:14]
+                    self.surface.blit(self.f_small.render(short_nm, True, rcol), (row_r.x + 134, row_r.centery - 7))
+
+            if hovered_mod is not None:
+                mid, mlv, md = hovered_mod
+                tip = pygame.Rect(rpanel.x + 14, rpanel.bottom - 36, rpanel.w - 28, 28)
+                self._panel(tip, border_col=config.UI_GOLD, fill=(10, 14, 28, 248), radius=7)
+                tt = self.f_small.render(f"{md.get('name', mid)}  LV {mlv}/{md.get('max_lv', 5)}  —  {md.get('short', '')}", True, config.UI_GOLD)
+                self.surface.blit(tt, (tip.x + 10, tip.centery - tt.get_height() // 2))
 
     # -----------------------------------------------------------------------
-    # 4. MODALS (Hangar + Gacha Anim, Engineering, Draggable Skills, 24 Relics, Codex, Warp)
+    # 4. MODALS (Hangar, Engineering, Skills, Relics, Codex, Warp, Hunt, Endless, Profile)
     # -----------------------------------------------------------------------
-    def draw_modal(self, modal_id: str, save_data: dict, mouse_pos: tuple[int, int]) -> None:
+    def draw_modal(
+        self,
+        modal_id: str,
+        save_data: dict,
+        mouse_pos: tuple[int, int],
+        selected_mods: set[str] | None = None,
+        coop_session: object | None = None,
+        editing_callsign: bool = False,
+    ) -> None:
         self.clear()
         if self.gacha_anim_active:
             self._draw_gacha_animation(save_data, mouse_pos)
@@ -488,6 +645,10 @@ class HUD:
             self._draw_codex(save_data, mouse_pos)
         elif modal_id == "warp_gate":
             self._draw_warp_gate(save_data, mouse_pos)
+        elif modal_id in ("sovereign_hunt", "endless_abyss"):
+            self._draw_mode_portal_modal(modal_id, save_data, selected_mods or set(), coop_session, mouse_pos)
+        elif modal_id == "profile":
+            self._draw_profile_modal(save_data, editing_callsign, mouse_pos)
 
     def _draw_gacha_animation(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
         """Genshin-Style Shooting Star Meteor -> Astrolabe Convergence -> Staggered 1x/10x Reveal!"""
@@ -754,17 +915,23 @@ class HUD:
         self._button(pygame.Rect(cx - 110, cy + 194, 220, 42), "CONTINUE", "gacha_close", None, tcol, mouse_pos)
 
     def _draw_hangar(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
-        rect = self._modal_frame("STARLIGHT WISH BANNER & 20-SHIP HANGAR", "hangar", config.UI_GOLD, save_data, mouse_pos)
+        rect = self._modal_frame("ROTATING WISH BANNER & 22-SHIP HANGAR", "hangar", config.UI_GOLD, save_data, mouse_pos)
         owned = save_data.get("owned_ships", {})
         sel = save_data.get("selected_ship", "vex_09")
         disp = [s for s in save_data.get("display_ships", []) if s in owned][:6]
         cores = save_data.get("starlight_cores", 0)
+        shards = save_data.get("sovereign_shards", 0)
         bon = compute_meta_bonuses(save_data)
 
-        # --- Top Panel: Genshin-Style Featured 5-Star Wish Banner ---
-        b_idx = int(save_data.get("gacha_banner_idx", 0)) % len(GACHA_BANNERS)
+        # --- Top Panel: 12-Hour Rotating Featured 5-Star Wish Banner ---
+        active_b_idx, rem_sec = get_active_banner_rotation()
+        hh, rem_m = divmod(rem_sec, 3600)
+        mm, ss = divmod(rem_m, 60)
+        countdown_str = f"ROTATES IN {hh:02d}:{mm:02d}:{ss:02d}"
+        b_idx = int(save_data.get("gacha_banner_idx", active_b_idx)) % len(GACHA_BANNERS)
+        is_live_banner = (b_idx == active_b_idx)
         banner = GACHA_BANNERS[b_idx]
-        bcol = banner["col"]
+        bcol = banner["col"] if is_live_banner else config.UI_MUTED
         feat5 = SHIPS[banner["featured_5"]]
         pity_ssr = int(save_data.get("gacha_pity_ssr", 0))
         pity_sr = int(save_data.get("gacha_pity_sr", 0))
@@ -773,12 +940,20 @@ class HUD:
         g_rect = pygame.Rect(rect.x + 22, rect.y + 62, rect.w - 44, 102)
         self._panel(g_rect, border_col=bcol, fill=(16, 18, 36, 242), radius=10)
 
-        # 5 Banner Selector Tabs
+        # 5 Banner Rotation Tabs (Active = LIVE, others = Preview Only / Locked)
         short_bnames = ["SOLAR", "ECLIPSE", "HARVEST", "ORRERY", "OMEGA"]
         for bi, bn in enumerate(GACHA_BANNERS):
-            bx_t = g_rect.x + 12 + bi * 84
-            br = pygame.Rect(bx_t, g_rect.y + 8, 78, 22)
-            self._button(br, short_bnames[bi], "banner_select", bi, bn["col"] if bi == b_idx else config.UI_MUTED, mouse_pos)
+            bx_t = g_rect.x + 12 + bi * 86
+            br = pygame.Rect(bx_t, g_rect.y + 8, 80, 22)
+            lbl_b = f"{short_bnames[bi]}*" if bi == active_b_idx else short_bnames[bi]
+            col_b = bn["col"] if bi == active_b_idx else (config.UI_CYAN if bi == b_idx else config.UI_MUTED)
+            self._button(br, lbl_b, "banner_select", bi, col_b, mouse_pos)
+
+        # Live 12h Countdown Badge
+        cd_col = config.UI_MINT if is_live_banner else config.UI_ORANGE
+        cd_txt = f"LIVE  |  {countdown_str}" if is_live_banner else f"PREVIEW ONLY  |  {countdown_str}"
+        cd_s = self.f_small.render(cd_txt, True, cd_col)
+        self.surface.blit(cd_s, (g_rect.right - 14 - cd_s.get_width(), g_rect.y + 11))
 
         # Featured 5-Star Ship Preview Circle
         prev_cx, prev_cy = g_rect.x + 48, g_rect.y + 66
@@ -787,17 +962,20 @@ class HUD:
         icons.draw_ship_preview(self.surface, prev_cx, prev_cy, 0.92, banner["featured_5"])
 
         self.surface.blit(self.f_bold.render(f"{banner['name']}   |   5-STAR UP: {feat5['name']}", True, bcol), (g_rect.x + 88, g_rect.y + 38))
-        f4_names = ", ".join(SHIPS[s]["short"] for s in banner["featured_4"])
+        f4_names = ", ".join(SHIPS[s].get("short", SHIPS[s]["name"]) for s in banner["featured_4"])
         self.surface.blit(self.f_small.render(f"4-STAR RATE-UP: {f4_names}   |   DUPES = STAR UP (+12% STATS)", True, config.UI_VIOLET), (g_rect.x + 88, g_rect.y + 58))
         guar_txt = "NEXT 5-STAR GUARANTEED!" if guar else "50/50 FEATURED"
         pity_txt = f"5-STAR PITY: {pity_ssr}/{GACHA_PITY_SSR} (SOFT {GACHA_SOFT_PITY_SSR})   |   4-STAR PITY: {pity_sr}/{GACHA_PITY_SR}   |   {guar_txt}"
         self.surface.blit(self.f_small.render(pity_txt, True, config.UI_GOLD if guar else config.UI_CYAN), (g_rect.x + 88, g_rect.y + 78))
 
-        # 1x Wish & 10x Wish Buttons
-        self._button(pygame.Rect(g_rect.right - 284, g_rect.y + 34, 128, 42), "1x WISH (1)", "genshin_wish", 1, config.UI_CYAN, mouse_pos, disabled=(cores < 1))
-        self._button(pygame.Rect(g_rect.right - 148, g_rect.y + 34, 136, 42), "10x WISH (10)", "genshin_wish", 10, bcol, mouse_pos, disabled=(cores < 10))
+        # 1x Wish & 10x Wish Buttons (Locked when previewing inactive rotation!)
+        if is_live_banner:
+            self._button(pygame.Rect(g_rect.right - 284, g_rect.y + 36, 128, 42), "1x WISH (1)", "genshin_wish", 1, config.UI_CYAN, mouse_pos, disabled=(cores < 1))
+            self._button(pygame.Rect(g_rect.right - 148, g_rect.y + 36, 136, 42), "10x WISH (10)", "genshin_wish", 10, bcol, mouse_pos, disabled=(cores < 10))
+        else:
+            self._button(pygame.Rect(g_rect.right - 284, g_rect.y + 36, 272, 42), "LOCKED — WAIT FOR ROTATION", "banner_select", active_b_idx, config.UI_ORANGE, mouse_pos)
 
-        # Filter Tabs: ALL FLEET (owned/20) | 6-BAY DISPLAY (X/6) + Wingmate Info + 4 Pages
+        # Filter Tabs: ALL FLEET (owned/22) | 6-BAY DISPLAY (X/6) + Wingmate Info + 4 Pages
         tab_y = g_rect.bottom + 8
         self._button(pygame.Rect(rect.x + 22, tab_y, 174, 26), f"ALL FLEET ({len(owned)}/{len(SHIP_ORDER)})", "hangar_tab", "all", config.UI_GOLD if self.hangar_tab == "all" else config.UI_MUTED, mouse_pos)
         self._button(pygame.Rect(rect.x + 204, tab_y, 184, 26), f"6-BAY DISPLAY ({len(disp)}/6)", "hangar_tab", "display", config.UI_MINT if self.hangar_tab == "display" else config.UI_MUTED, mouse_pos)
@@ -809,9 +987,10 @@ class HUD:
         if self.hangar_tab == "display":
             ship_list = disp
         else:
-            page_idx = max(0, min(3, self.hangar_page))
-            for pi in range(4):
-                pr = pygame.Rect(rect.right - 22 - (4 - pi) * 46, tab_y, 42, 26)
+            total_pages = max(1, (len(SHIP_ORDER) + 5) // 6)
+            page_idx = max(0, min(total_pages - 1, self.hangar_page))
+            for pi in range(total_pages):
+                pr = pygame.Rect(rect.right - 22 - (total_pages - pi) * 46, tab_y, 42, 26)
                 self._button(pr, f"P{pi + 1}", "hangar_page", pi, config.UI_CYAN if page_idx == pi else config.UI_MUTED, mouse_pos)
             ship_list = SHIP_ORDER[page_idx * 6 : page_idx * 6 + 6]
 
@@ -829,16 +1008,26 @@ class HUD:
             is_owned = sid in owned
             is_active = sid == sel
             is_pinned = sid in disp
-            tcol = tier_cols.get(ship["tier"], config.UI_CYAN)
+            is_shard_excl = sid in SHARD_EXCLUSIVE_SHIPS
+            tcol = (255, 92, 188) if is_shard_excl else tier_cols.get(ship["tier"], config.UI_CYAN)
             bcol_c = config.UI_MINT if is_active else (tcol if is_owned else (44, 54, 76))
             self._panel(card, border_col=bcol_c, fill=(14, 20, 34, 240) if is_owned else (11, 14, 24, 210), radius=10)
 
-            rstars = ship.get("rarity_stars", 3)
-            badge = pygame.Rect(card.x + 8, card.y + 7, 56, 18)
+            rstars = ship.get("rarity_stars", ship.get("base_stars", 3))
+            badge = pygame.Rect(card.x + 8, card.y + 7, 52, 18)
             pygame.draw.rect(self.surface, tcol if is_owned else (56, 64, 82), badge, border_radius=5)
             bt = self.f_small.render(f"{rstars}* {ship['tier']}", True, (10, 14, 24))
             self.surface.blit(bt, bt.get_rect(center=badge.center))
-            self.surface.blit(self.f_bold.render(ship["short"], True, config.UI_TEXT if is_owned else config.UI_MUTED), (card.x + 70, card.y + 8))
+            self.surface.blit(self.f_bold.render(ship.get("short", ship["name"]), True, config.UI_TEXT if is_owned else config.UI_MUTED), (card.x + 66, card.y + 8))
+
+            # Ship Class Role Pill
+            rkey = SHIP_ROLE_MAP.get(sid, "ASSASSIN")
+            rinfo = SHIP_ROLES.get(rkey, SHIP_ROLES["ASSASSIN"])
+            rpill = pygame.Rect(card.x + 8, card.y + 90, 82, 16)
+            pygame.draw.rect(self.surface, (*rinfo["col"], 34), rpill, border_radius=4)
+            pygame.draw.rect(self.surface, rinfo["col"], rpill, 1, border_radius=4)
+            rlbl = self.f_small.render(rinfo["tag"], True, rinfo["col"])
+            self.surface.blit(rlbl, rlbl.get_rect(center=rpill.center))
 
             sdata = owned.get(sid, {})
             star_lv = max(1, min(6, int(sdata.get("stars", 1)))) if is_owned else 0
@@ -848,7 +1037,7 @@ class HUD:
 
             parts = sdata.get("parts")
             icons.draw_ship_preview(
-                self.surface, card.x + 48, card.y + 72, 1.02, sid, parts,
+                self.surface, card.x + 48, card.y + 62, 0.94, sid, parts,
                 locked=(not is_owned), paint_id=sdata.get("paint", "default"), skin_id=sdata.get("skin", "standard"),
             )
 
@@ -864,8 +1053,8 @@ class HUD:
                 self.surface.blit(self.f_small.render(lbl, True, config.UI_MUTED), (bx, by))
                 icons.draw_stat_bar(self.surface, bx + 32, by + 4, bw - 32, 6, val / mx, scol if is_owned else (60, 70, 90))
 
-            self.surface.blit(self.f_small.render(f"P: {ship['passive_short']}", True, config.UI_CYAN if is_owned else config.UI_MUTED), (card.x + 10, card.y + 108))
-            self.surface.blit(self.f_small.render(f"Q: {ship['ult_short']}", True, config.UI_GOLD if is_owned else config.UI_MUTED), (card.x + 10, card.y + 124))
+            self.surface.blit(self.f_small.render(f"P: {ship.get('passive_short', ship.get('passive_name', ''))}", True, config.UI_CYAN if is_owned else config.UI_MUTED), (card.x + 10, card.y + 110))
+            self.surface.blit(self.f_small.render(f"Q: {ship.get('ult_short', ship.get('ult_name', ''))}", True, config.UI_GOLD if is_owned else config.UI_MUTED), (card.x + 10, card.y + 126))
 
             if is_owned:
                 btn_w = card.w - 106
@@ -877,6 +1066,10 @@ class HUD:
                 pin_btn = pygame.Rect(btn.right + 6, card.bottom - 31, 84, 24)
                 pin_lbl = f"BAY #{disp.index(sid)+1}" if is_pinned else "+ BAY"
                 self._button(pin_btn, pin_lbl, "toggle_display_ship", sid, config.UI_GOLD if is_pinned else config.UI_MUTED, mouse_pos, disabled=(not is_pinned and len(disp) >= 6))
+            elif is_shard_excl:
+                scost = int(SHARD_EXCLUSIVE_SHIPS[sid].get("shard_cost", 40))
+                btn = pygame.Rect(card.x + 8, card.bottom - 31, card.w - 16, 24)
+                self._button(btn, f"CRAFT ({scost} SHARDS)", "craft_shard_ship", sid, (255, 92, 188), mouse_pos, disabled=(shards < scost))
             else:
                 btn = pygame.Rect(card.x + 8, card.bottom - 31, card.w - 16, 24)
                 self._button(btn, "ACQUIRE VIA WISH BANNER", "noop", None, config.UI_MUTED, mouse_pos, disabled=True)
@@ -1560,27 +1753,21 @@ class HUD:
         nat_str = "NATIVES: " + ", ".join(natives[:5])
         self.surface.blit(self.f_small.render(nat_str, True, config.UI_TEXT), (bar_r.x + 18, bar_r.y + 76))
 
-        # Middle-right rewards
-        rx_rew = bar_r.right - 395
-        icons.draw_aether_icon(self.surface, rx_rew, bar_r.y + 32, 8)
-        self.surface.blit(self.f_bold.render(f"+{sel_sec['reward_gold']}", True, config.UI_GOLD), (rx_rew + 16, bar_r.y + 24))
-        icons.draw_core_icon(self.surface, rx_rew, bar_r.y + 64, 8)
-        self.surface.blit(self.f_bold.render(f"+{sel_sec['reward_cores']} CORE", True, config.UI_VIOLET), (rx_rew + 16, bar_r.y + 56))
+        # Campaign Difficulty Tier Pills (EASY / MEDIUM / HARD / DEMONIC) — Endless moved to its own Portal!
+        diff_idx = max(0, min(len(DIFFICULTY_TIERS) - 1, int(save_data.get("difficulty_idx", 0))))
+        diff_cur = DIFFICULTY_TIERS[diff_idx]
+        dx0 = bar_r.right - 456
+        self.surface.blit(self.f_small.render(f"DIFFICULTY  (x{diff_cur['rew_mul']:.2f} REW)", True, diff_cur["col"]), (dx0, bar_r.y + 10))
+        for di, dtier in enumerate(DIFFICULTY_TIERS):
+            dr = pygame.Rect(dx0 + (di % 2) * 126, bar_r.y + 30 + (di // 2) * 30, 120, 24)
+            self._button(dr, dtier["name"], "set_difficulty", di, dtier["col"] if di == diff_idx else config.UI_MUTED, mouse_pos)
 
-        # Action buttons: WARP IN + ENDLESS ABYSS
-        wbtn = pygame.Rect(bar_r.right - 295, bar_r.y + 14, 138, bar_r.h - 28)
+        # Action button: WARP IN
+        wbtn = pygame.Rect(bar_r.right - 188, bar_r.y + 14, 172, bar_r.h - 28)
         if sel_un:
-            self._button(wbtn, "WARP IN", "launch_sector", sel_sec["id"], sel_col, mouse_pos)
+            self._button(wbtn, f"WARP IN ({diff_cur['name']})", "launch_sector", sel_sec["id"], sel_col, mouse_pos)
         else:
             self._button(wbtn, "LOCKED", "noop", None, config.UI_MUTED, mouse_pos, disabled=True)
-
-        end_un = bool(save_data.get("endless_unlocked", False)) or ((len(SECTORS) - 1) in cleared)
-        ecol = (255, 92, 188) if end_un else (72, 78, 98)
-        ebtn = pygame.Rect(bar_r.right - 148, bar_r.y + 14, 134, bar_r.h - 28)
-        if end_un:
-            self._button(ebtn, f"ENDLESS (W{save_data.get('endless_best_wave', 0)})", "launch_endless", None, ecol, mouse_pos)
-        else:
-            self._button(ebtn, "ENDLESS [LOCK]", "noop", None, config.UI_MUTED, mouse_pos, disabled=True)
 
     # -----------------------------------------------------------------------
     # 5. COMBAT HUD + MINIMAP WITH LIVE PLAYER DOT + BOSS CUTSCENE + DRAFT
@@ -1607,6 +1794,15 @@ class HUD:
                 warn = self.f_small.render("OPEN-SPACE BULLET HELL ENGAGEMENT", True, config.UI_CYAN)
                 self.surface.blit(warn, warn.get_rect(center=(self.width // 2, cy)))
             return
+
+        # Fog of War modifier darkness halo around the player's ship
+        if "mod_fog" in getattr(world, "active_modifiers", set()):
+            fog = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+            fog.fill((4, 5, 12, 232))
+            px_s, py_s = cam.world_to_screen(p.x, p.y)
+            for rad, alpha in [(290, 180), (235, 115), (185, 50), (145, 0)]:
+                pygame.draw.circle(fog, (4, 5, 12, alpha), (int(px_s), int(py_s)), rad)
+            self.surface.blit(fog, (0, 0))
 
         # Floating damage numbers
         for ft in world.texts:
@@ -1666,14 +1862,17 @@ class HUD:
 
         # Top-right Connected-Room Mini-Map WITH PULSING PLAYER DOT INDICATOR!
         mm = pygame.Rect(self.width - 184, 16, 168, 130)
-        self._panel(mm, border_col=config.UI_CRIMSON if world.is_open_boss_arena else world.sector["accent_ui"], fill=(10, 14, 24, 215), radius=10)
-        if world.endless_mode:
-            mm_lbl = "ENDLESS RIFT"
+        is_hunt = getattr(world, "sovereign_hunt_mode", False)
+        self._panel(mm, border_col=config.UI_CRIMSON if (world.is_open_boss_arena or is_hunt) else world.sector["accent_ui"], fill=(10, 14, 24, 215), radius=10)
+        if is_hunt:
+            mm_lbl = f"HUNT STAGE {getattr(world, 'hunt_stage', 1)}/10"
+        elif world.endless_mode:
+            mm_lbl = f"ABYSS LOOP {getattr(world, 'endless_loop', 1)}"
         elif world.is_open_boss_arena:
             mm_lbl = f"OPEN SPACE | {world.dungeon.orbit_code}"
         else:
             mm_lbl = f"ORBIT {world.dungeon.orbit_code} ({world.dungeon.orbit}/{world.dungeon.total_orbits})"
-        self.surface.blit(self.f_small.render(mm_lbl, True, config.UI_CRIMSON if world.is_open_boss_arena else world.sector["accent_ui"]), (mm.x + 10, mm.y + 7))
+        self.surface.blit(self.f_small.render(mm_lbl, True, config.UI_CRIMSON if (world.is_open_boss_arena or is_hunt) else world.sector["accent_ui"]), (mm.x + 10, mm.y + 7))
 
         # Mini Settings Gear button right beside minimap
         set_r = pygame.Rect(mm.x - 42, 16, 34, 34)
@@ -1682,10 +1881,14 @@ class HUD:
         self.buttons.append((set_r, "open_settings", None))
 
         mcx, mcy = mm.centerx, mm.centery + 8
-        if world.endless_mode:
-            # Endless Open-Space Tactical Radar centered on player + live wave counter!
-            best_w = max(world.endless_wave, world.save_data.get("endless_best_wave", 0))
-            self.surface.blit(self.f_small.render(f"WAVE {world.endless_wave}  BEST {best_w}", True, (255, 92, 188)), (mm.x + 10, mm.y + 22))
+        if world.endless_mode or is_hunt:
+            # Open-Space Multi-Boss Tactical Radar centered on player!
+            if is_hunt:
+                sub_lbl = f"SHARDS +{getattr(world, 'shards_earned', 0)}"
+            else:
+                best_lp = max(getattr(world, "endless_loop", 1), world.save_data.get("endless_best_loop", 0))
+                sub_lbl = f"BOSSES:{len(world._all_bosses())} BEST L{best_lp}"
+            self.surface.blit(self.f_small.render(sub_lbl, True, (255, 92, 188)), (mm.x + 10, mm.y + 22))
             pygame.draw.circle(self.surface, (68, 42, 82), (mcx, mcy + 6), 36, 1)
             for e in world.enemies[:24]:
                 edx = (e.x - p.x) / 900.0
@@ -1693,12 +1896,12 @@ class HUD:
                 ex = int(mcx + max(-1.0, min(1.0, edx)) * 34)
                 ey = int(mcy + 6 - max(-1.0, min(1.0, edy)) * 34)
                 pygame.draw.circle(self.surface, config.UI_ORANGE, (ex, ey), 2)
-            if world.boss is not None and world.boss.alive:
-                bdx = (world.boss.x - p.x) / 900.0
-                bdy = (world.boss.y - p.y) / 900.0
+            for bx_obj in world._all_bosses():
+                bdx = (bx_obj.x - p.x) / 900.0
+                bdy = (bx_obj.y - p.y) / 900.0
                 bx = int(mcx + max(-1.0, min(1.0, bdx)) * 34)
                 by = int(mcy + 6 - max(-1.0, min(1.0, bdy)) * 34)
-                pygame.draw.circle(self.surface, config.UI_CRIMSON, (bx, by), 4)
+                pygame.draw.circle(self.surface, _rainbow_col(world.time_sec) if bx_obj.rainbow_phase else config.UI_CRIMSON, (bx, by), 4)
             pygame.draw.circle(self.surface, config.UI_GOLD, (mcx, mcy + 6), 5, 1)
             pygame.draw.circle(self.surface, (255, 255, 255), (mcx, mcy + 6), 3)
         elif world.is_open_boss_arena and world.boss is not None and world.boss.alive:
@@ -1771,23 +1974,51 @@ class HUD:
             nh = self.f_small.render(f"NULL-HEAL DEBUFF ({world.anti_heal_timer:.1f}s) - LEECH REDUCED 75%", True, config.UI_ORANGE)
             self.surface.blit(nh, nh.get_rect(center=(self.width // 2, 102)))
 
-        # Boss Health Bar at bottom-center with Phase Markers (66% & 33%)!
-        if world.boss is not None and world.boss.alive:
-            bw = 520
-            br = pygame.Rect((self.width - bw) // 2, self.height - 58, bw, 40)
-            self._panel(br, border_col=config.UI_ORANGE if world.is_miniboss else config.UI_CRIMSON, fill=(18, 10, 18, 232), radius=8)
-            bar_x, bar_y, bar_w, bar_h = br.x + 12, br.y + 22, bw - 24, 10
-            icons.draw_stat_bar(self.surface, bar_x, bar_y, bar_w, bar_h, world.boss.hp / max(1.0, world.boss.max_hp), config.UI_CRIMSON)
-            # Phase threshold notches
-            for frac in (0.34, 0.67):
-                nx = bar_x + int(bar_w * frac)
-                pygame.draw.line(self.surface, config.UI_GOLD, (nx, bar_y - 1), (nx, bar_y + bar_h + 1), 2)
-            self.surface.blit(self.f_small.render(f"{world.boss.name}   |   PHASE {world.boss.phase}/3", True, config.UI_GOLD), (br.x + 14, br.y + 5))
-            if world.boss.current_move:
-                mv = self.f_small.render(world.boss.current_move, True, config.UI_CYAN)
-                self.surface.blit(mv, (br.right - 14 - mv.get_width(), br.y + 5))
+        # 3-Bar Multi-Phase Boss Health Bar (+ Prismatic Rainbow Phase 3 + Extra Multi-Boss Bars!)
+        all_b = world._all_bosses()
+        if all_b:
+            main_b = all_b[0]
+            bw = 540
+            br = pygame.Rect((self.width - bw) // 2, self.height - 60, bw, 44)
+            rb = getattr(main_b, "rainbow_phase", False)
+            b_border = _rainbow_col(world.time_sec) if rb else (config.UI_ORANGE if world.is_miniboss else config.UI_CRIMSON)
+            self._panel(br, border_col=b_border, fill=(18, 10, 22, 236), radius=8)
+            bar_x, bar_y, bar_w, bar_h = br.x + 12, br.y + 24, bw - 24, 12
+            frac = max(0.0, min(1.0, main_b.hp / max(1.0, main_b.max_hp)))
+            pygame.draw.rect(self.surface, (28, 18, 34), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
+            fill_w = int(bar_w * frac)
+            if fill_w > 0:
+                if rb:
+                    segs = 18
+                    sw = max(2, fill_w // segs + 1)
+                    for si in range(segs):
+                        sx_s = bar_x + si * (fill_w // segs)
+                        w_s = min(sw, bar_x + fill_w - sx_s)
+                        if w_s > 0:
+                            pygame.draw.rect(self.surface, _rainbow_col(world.time_sec * 1.4, si * 0.07), (sx_s, bar_y, w_s, bar_h))
+                else:
+                    bar_c = config.UI_ORANGE if world.is_miniboss else (config.UI_VIOLET if main_b.phase == 2 else config.UI_CRIMSON)
+                    pygame.draw.rect(self.surface, bar_c, (bar_x, bar_y, fill_w, bar_h), border_radius=5)
+            # 3-Bar Remaining Phase Pips (right beside boss name)
+            bars_rem = 1 + max(0, int(getattr(main_b, "phase_bars_left", 0)))
+            total_bars = 1 if world.is_miniboss else 3
+            ph_lbl = f"{main_b.name}  |  {'PRISMATIC PHASE 3' if rb else f'PHASE {main_b.phase}/{total_bars}'}"
+            self.surface.blit(self.f_small.render(ph_lbl, True, _rainbow_col(world.time_sec) if rb else config.UI_GOLD), (br.x + 14, br.y + 5))
+            for pi in range(total_bars):
+                px_p = br.right - 14 - (total_bars - pi) * 18
+                p_col = _rainbow_col(world.time_sec, pi * 0.25) if rb else (config.UI_GOLD if pi < bars_rem else (52, 42, 62))
+                pygame.draw.rect(self.surface, p_col, (px_p, br.y + 7, 13, 8), border_radius=3)
+            # Stacked compact HP bars for Extra Simultaneous Bosses (Endless Loop 2/3 or Double Boss)
+            for ei, eb in enumerate(all_b[1:3]):
+                ebr = pygame.Rect((self.width - 420) // 2, br.y - 30 - ei * 28, 420, 24)
+                e_rb = getattr(eb, "rainbow_phase", False)
+                self._panel(ebr, border_col=_rainbow_col(world.time_sec, 0.3) if e_rb else config.UI_VIOLET, fill=(16, 10, 26, 224), radius=6)
+                icons.draw_stat_bar(self.surface, ebr.x + 8, ebr.y + 13, ebr.w - 16, 6, eb.hp / max(1.0, eb.max_hp), _rainbow_col(world.time_sec) if e_rb else config.UI_VIOLET)
+                self.surface.blit(self.f_small.render(f"{eb.name} (P{eb.phase})", True, config.UI_TEXT), (ebr.x + 10, ebr.y + 1))
 
-        if world.pending_anomaly:
+        if getattr(world, "pending_team_buff", None):
+            self._draw_team_buff_overlay(world.pending_team_buff, mouse_pos)
+        elif world.pending_anomaly:
             self._draw_anomaly_overlay(world.pending_anomaly, mouse_pos)
         elif world.pending_mutator:
             self._draw_mutator_overlay(world.pending_mutator, mouse_pos)
@@ -1960,37 +2191,227 @@ class HUD:
             self._draw_wrapped_center(desc_txt, self.f_small, config.UI_GOLD, r.centerx, r.y + 158, r.w - 32, 18)
             self._button(pygame.Rect(r.x + 18, r.bottom - 50, r.w - 36, 34), "EVOLVE HULL", "pick_mutator", m["id"], mc, mouse_pos)
 
+    def _draw_team_buff_overlay(self, buffs: list[dict], mouse_pos: tuple[int, int]) -> None:
+        dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        dim.fill((5, 7, 16, 205))
+        self.surface.blit(dim, (0, 0))
+
+        is_major = any(b.get("id", "").startswith("mtb_") for b in buffs)
+        hdr_col = config.UI_GOLD if is_major else config.UI_CYAN
+        hdr = self.f_h1.render("MAJOR SQUADRON BLESSING" if is_major else "SQUADRON TEAM BUFF", True, hdr_col)
+        self.surface.blit(hdr, hdr.get_rect(center=(self.width // 2, self.height // 2 - 178)))
+        sub = self.f_small.render("CHOOSE ONE PERMANENT TEAM AUGMENT FOR THIS GAUNTLET", True, config.UI_MINT)
+        self.surface.blit(sub, sub.get_rect(center=(self.width // 2, self.height // 2 - 148)))
+
+        cw, ch, gap = 280, 260, 20
+        tot_w = len(buffs) * cw + (len(buffs) - 1) * gap
+        sx = (self.width - tot_w) // 2
+        sy = self.height // 2 - 116
+        for i, b in enumerate(buffs):
+            r = pygame.Rect(sx + i * (cw + gap), sy, cw, ch)
+            bc = b.get("col", hdr_col)
+            self._panel(r, border_col=bc, fill=(14, 18, 34, 248), radius=12)
+            pygame.draw.circle(self.surface, (20, 28, 48), (r.centerx, r.y + 56), 28)
+            pygame.draw.circle(self.surface, bc, (r.centerx, r.y + 56), 28, 2)
+            self._draw_shard_glyph(r.centerx, r.y + 56, 14, bc)
+            ev = self.f_small.render(f"[{i + 1}]  {'MAJOR BUFF' if is_major else 'TEAM BUFF'}", True, bc)
+            self.surface.blit(ev, ev.get_rect(center=(r.centerx, r.y + 98)))
+            nm = self.f_h2.render(b["name"], True, config.UI_TEXT)
+            self.surface.blit(nm, nm.get_rect(center=(r.centerx, r.y + 124)))
+            self._draw_wrapped_center(b.get("short", ""), self.f_small, config.UI_GOLD, r.centerx, r.y + 158, r.w - 32, 18)
+            self._button(pygame.Rect(r.x + 18, r.bottom - 50, r.w - 36, 34), "SELECT BUFF", "pick_team_buff", i, bc, mouse_pos)
+
+    def _draw_mode_portal_modal(
+        self, mode_key: str, save_data: dict, selected_mods: set[str], coop_session: object | None, mouse_pos: tuple[int, int],
+    ) -> None:
+        is_hunt = (mode_key == "sovereign_hunt")
+        accent = config.UI_CRIMSON if is_hunt else (255, 92, 188)
+        title = "SOVEREIGN HUNT  —  ALL-BOSSES GAUNTLET" if is_hunt else "ENDLESS ABYSS  —  BORDERLESS MULTI-BOSS LOOPS"
+        rect = self._modal_frame(title, mode_key, accent, save_data, mouse_pos)
+
+        # Left Panel: 12 Clickable Icon Modifier Tiles (4x3 Grid, Icons > Texts!)
+        left_r = pygame.Rect(rect.x + 22, rect.y + 72, 578, rect.h - 94)
+        self._panel(left_r, border_col=(62, 76, 118), fill=(12, 16, 30, 242), radius=12)
+        self.surface.blit(self.f_bold.render("RUN MODIFIERS  (CLICK ICONS TO BOOST SHARDS)", True, config.UI_GOLD), (left_r.x + 16, left_r.y + 12))
+
+        tw, th, gap = 128, 108, 12
+        hovered_mod: dict | None = None
+        for i, m in enumerate(RUN_MODIFIERS):
+            mx = left_r.x + 16 + (i % 4) * (tw + gap)
+            my = left_r.y + 42 + (i // 4) * (th + gap)
+            tr = pygame.Rect(mx, my, tw, th)
+            active = m["id"] in selected_mods
+            hov = tr.collidepoint(mouse_pos)
+            mcol = m["col"]
+            pygame.draw.rect(self.surface, (30, 24, 48) if active else ((22, 30, 50) if hov else (16, 20, 36)), tr, border_radius=10)
+            pygame.draw.rect(self.surface, mcol if (active or hov) else (52, 64, 92), tr, 2 if active else 1, border_radius=10)
+            self._draw_mod_glyph(m["id"], tr.centerx, tr.y + 34, 16, mcol if active else config.UI_MUTED)
+            cd_s = self.f_bold.render(m["code"], True, mcol if active else config.UI_TEXT)
+            self.surface.blit(cd_s, cd_s.get_rect(center=(tr.centerx, tr.y + 66)))
+            mul_s = self.f_small.render(f"+{int(round(m['shard_mul'] * 100))}% SHARDS", True, config.UI_GOLD if active else config.UI_MUTED)
+            self.surface.blit(mul_s, mul_s.get_rect(center=(tr.centerx, tr.y + 88)))
+            self.buttons.append((tr, "toggle_modifier", m["id"]))
+            if hov:
+                hovered_mod = m
+
+        tip_r = pygame.Rect(left_r.x + 16, left_r.bottom - 52, left_r.w - 32, 38)
+        self._panel(tip_r, border_col=hovered_mod["col"] if hovered_mod else (48, 60, 92), fill=(10, 14, 24, 240), radius=8)
+        if hovered_mod:
+            tt = self.f_small.render(f"{hovered_mod['name']}:  {hovered_mod['short']}  (+{int(round(hovered_mod['shard_mul']*100))}% Shards)", True, hovered_mod["col"])
+        else:
+            tt = self.f_small.render("Hover any modifier icon to inspect its rule. Stack multiple for huge Sovereign Shard multipliers!", True, config.UI_MUTED)
+        self.surface.blit(tt, (tip_r.x + 12, tip_r.centery - tt.get_height() // 2))
+
+        # Right Panel: Mode Briefing + Difficulty + Local Wi-Fi / Hotspot Co-Op Squad + Deploy!
+        rp = pygame.Rect(left_r.right + 14, rect.y + 72, rect.right - 22 - (left_r.right + 14), rect.h - 94)
+        self._panel(rp, border_col=accent, fill=(14, 16, 32, 244), radius=12)
+
+        if is_hunt:
+            b_lines = [
+                ("10-STAGE BOSS GAUNTLET", config.UI_GOLD),
+                ("Alternates Mini-Boss & Final Boss", config.UI_TEXT),
+                ("Team Buff Draft after every stage", config.UI_CYAN),
+                (f"CLEARS: {save_data.get('hunt_clears', 0)}  |  BEST: {save_data.get('hunt_best_time', 0.0):.0f}s", config.UI_MINT),
+            ]
+        else:
+            b_lines = [
+                ("BORDERLESS OPEN SPACE", (255, 92, 188)),
+                ("Loop 1: 1 Boss -> Loop 2: 2 Bosses -> 3!", config.UI_TEXT),
+                ("Independent Boss AI + Shard Jackpots", config.UI_CYAN),
+                (f"BEST LOOP: {save_data.get('endless_best_loop', 0)}  |  BOSSES: {save_data.get('endless_best_bosses', 0)}", config.UI_MINT),
+            ]
+        for i, (txt, col) in enumerate(b_lines):
+            self.surface.blit((self.f_bold if i == 0 else self.f_small).render(txt, True, col), (rp.x + 16, rp.y + 14 + i * 22))
+
+        # Difficulty Tier Selector
+        diff_idx = max(0, min(len(DIFFICULTY_TIERS) - 1, int(save_data.get("difficulty_idx", 0))))
+        diff_cur = DIFFICULTY_TIERS[diff_idx]
+        dy = rp.y + 114
+        self.surface.blit(self.f_small.render("DIFFICULTY TIER", True, config.UI_GOLD), (rp.x + 16, dy))
+        dw = (rp.w - 40) // 2
+        for di, dtier in enumerate(DIFFICULTY_TIERS):
+            dr = pygame.Rect(rp.x + 16 + (di % 2) * (dw + 8), dy + 20 + (di // 2) * 32, dw, 26)
+            self._button(dr, dtier["name"], "set_difficulty", di, dtier["col"] if di == diff_idx else config.UI_MUTED, mouse_pos)
+
+        # Local Wi-Fi / Hotspot Co-Op Squad Panel
+        cy = dy + 98
+        pygame.draw.line(self.surface, (42, 56, 86), (rp.x + 14, cy - 8), (rp.right - 14, cy - 8), 1)
+        p_cnt = getattr(coop_session, "player_count", 1) if coop_session else 1
+        is_host = getattr(coop_session, "mode", "SOLO") == "HOST" if coop_session else False
+        host_status = getattr(coop_session, "status_text", "SOLO READY") if coop_session else "SOLO READY"
+        self.surface.blit(self.f_small.render(f"SQUAD & LOCAL LAN CO-OP ({p_cnt}P)", True, config.UI_CYAN), (rp.x + 16, cy))
+        sw_p = (rp.w - 44) // 4
+        for pi in range(1, 5):
+            pr = pygame.Rect(rp.x + 16 + (pi - 1) * (sw_p + 4), cy + 20, sw_p, 26)
+            self._button(pr, "SOLO" if pi == 1 else f"{pi}P", "coop_squad_size", pi, config.UI_MINT if p_cnt == pi else config.UI_MUTED, mouse_pos)
+        host_lbl = "STOP LAN HOST" if is_host else "HOST WI-FI / HOTSPOT LAN"
+        self._button(pygame.Rect(rp.x + 16, cy + 52, rp.w - 32, 28), host_lbl, "coop_toggle_host", None, config.UI_GOLD if is_host else config.UI_CYAN, mouse_pos)
+        self.surface.blit(self.f_small.render(host_status[:44], True, config.UI_MINT if is_host else config.UI_MUTED), (rp.x + 16, cy + 86))
+
+        # Total Sovereign Shard Multiplier Readout + Deploy Button
+        mod_bonus = sum(m["shard_mul"] for m in RUN_MODIFIERS if m["id"] in selected_mods)
+        tot_mul = (1.0 + mod_bonus) * diff_cur["rew_mul"] * (1.0 + (p_cnt - 1) * 0.25)
+        my_r = pygame.Rect(rp.x + 16, rp.bottom - 116, rp.w - 32, 42)
+        self._panel(my_r, border_col=(255, 92, 188), fill=(32, 14, 34, 240), radius=8)
+        self._draw_shard_glyph(my_r.x + 22, my_r.centery, 10, (255, 92, 188))
+        self.surface.blit(self.f_bold.render(f"SHARD MULTIPLIER:  x{tot_mul:.2f}", True, (255, 160, 220)), (my_r.x + 42, my_r.centery - 9))
+
+        dep_act = "launch_sovereign_hunt" if is_hunt else "launch_endless"
+        dep_lbl = "DEPLOY SOVEREIGN HUNT" if is_hunt else "DEPLOY ENDLESS ABYSS"
+        self._button(pygame.Rect(rp.x + 16, rp.bottom - 62, rp.w - 32, 46), dep_lbl, dep_act, None, accent, mouse_pos)
+
+    def _draw_profile_modal(self, save_data: dict, editing_callsign: bool, mouse_pos: tuple[int, int]) -> None:
+        rect = self._modal_frame("LOCAL PILOT PROFILE & CAREER RECORD", "profile", config.UI_MINT, save_data, mouse_pos)
+        prof = save_data.setdefault("profile", {"callsign": "PILOT-01", "emblem": 0})
+        callsign = str(prof.get("callsign", "PILOT-01"))
+        emb = int(prof.get("emblem", 0)) % 4
+
+        # Left Identity Card
+        id_r = pygame.Rect(rect.x + 26, rect.y + 78, 360, rect.h - 106)
+        self._panel(id_r, border_col=config.UI_MINT, fill=(12, 18, 32, 242), radius=12)
+        pygame.draw.circle(self.surface, (20, 30, 50), (id_r.centerx, id_r.y + 78), 46)
+        pygame.draw.circle(self.surface, config.UI_GOLD, (id_r.centerx, id_r.y + 78), 46, 2)
+        self._draw_emblem_glyph(emb, id_r.centerx, id_r.y + 78, 24, config.UI_GOLD)
+
+        self.surface.blit(self.f_small.render("PILOT CALLSIGN (CLICK TO EDIT)", True, config.UI_CYAN), (id_r.x + 24, id_r.y + 144))
+        cs_r = pygame.Rect(id_r.x + 24, id_r.y + 166, id_r.w - 48, 38)
+        self._panel(cs_r, border_col=config.UI_GOLD if editing_callsign else config.UI_CYAN, fill=(18, 24, 42, 245), radius=8)
+        caret = "_" if editing_callsign else ""
+        self.surface.blit(self.f_h2.render(f"{callsign}{caret}", True, config.UI_GOLD if editing_callsign else config.UI_TEXT), (cs_r.x + 14, cs_r.y + 8))
+        self.buttons.append((cs_r, "toggle_edit_callsign", None))
+
+        self.surface.blit(self.f_small.render("SELECT VECTOR EMBLEM", True, config.UI_MUTED), (id_r.x + 24, id_r.y + 222))
+        for ei in range(4):
+            er = pygame.Rect(id_r.x + 24 + ei * 78, id_r.y + 246, 68, 56)
+            pygame.draw.rect(self.surface, (24, 34, 58) if emb == ei else (16, 22, 38), er, border_radius=8)
+            pygame.draw.rect(self.surface, config.UI_GOLD if emb == ei else (56, 70, 102), er, 2 if emb == ei else 1, border_radius=8)
+            self._draw_emblem_glyph(ei, er.centerx, er.centery, 14, config.UI_GOLD if emb == ei else config.UI_CYAN)
+            self.buttons.append((er, "set_profile_emblem", ei))
+
+        self._button(pygame.Rect(id_r.x + 24, id_r.bottom - 58, id_r.w - 48, 40), "OPEN RUN HISTORY", "open_history_modal", None, config.UI_CYAN, mouse_pos)
+
+        # Right Career Telemetry Grid
+        st_r = pygame.Rect(id_r.right + 18, rect.y + 78, rect.right - 26 - (id_r.right + 18), rect.h - 106)
+        self._panel(st_r, border_col=config.UI_CYAN, fill=(12, 16, 30, 242), radius=12)
+        self.surface.blit(self.f_h2.render("CAREER TELEMETRY", True, config.UI_GOLD), (st_r.x + 22, st_r.y + 18))
+        bt_h = float(save_data.get("hunt_best_time", 0.0))
+        cards = [("SOVEREIGN SHARDS", str(save_data.get("sovereign_shards", 0)), (255, 92, 188)),
+                 ("HIGHEST ENDLESS LOOP", f"LOOP {save_data.get('endless_best_loop', 0)}", config.UI_VIOLET),
+                 ("ENDLESS BOSSES SLAIN", str(save_data.get("endless_best_bosses", 0)), config.UI_CRIMSON),
+                 ("SOVEREIGN HUNT CLEARS", f"{save_data.get('hunt_clears', 0)}  ({f'{bt_h:.1f}s' if bt_h > 0 else '-' })", config.UI_ORANGE),
+                 ("TOTAL RUNS PLAYED", str(save_data.get("total_runs", 0)), config.UI_CYAN),
+                 ("BEST RUN SCORE", f"{save_data.get('best_score', 0):,}", config.UI_GOLD),
+                 ("SHIPS UNLOCKED", f"{len(save_data.get('owned_ships', {}))}/{len(SHIP_ORDER)}", config.UI_MINT),
+                 ("ACHIEVEMENTS", f"{len(save_data.get('achievements', []))}/{len(ACHIEVEMENTS)}", config.UI_GOLD)]
+        cw_p = (st_r.w - 56) // 2
+        for i, (k, v, c) in enumerate(cards):
+            cx_p = st_r.x + 20 + (i % 2) * (cw_p + 16)
+            cy_p = st_r.y + 58 + (i // 2) * 84
+            cr = pygame.Rect(cx_p, cy_p, cw_p, 72)
+            self._panel(cr, border_col=(*c[:3], 150), fill=(18, 24, 42, 232), radius=9)
+            self.surface.blit(self.f_small.render(k, True, config.UI_MUTED), (cr.x + 14, cr.y + 12))
+            self.surface.blit(self.f_h1.render(v, True, c), (cr.x + 14, cr.y + 34))
+
     def _draw_run_summary(self, world: GameWorld, mouse_pos: tuple[int, int]) -> None:
         dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         dim.fill((4, 7, 14, 195))
         self.surface.blit(dim, (0, 0))
 
-        rect = pygame.Rect(self.width // 2 - 270, self.height // 2 - 248, 540, 496)
+        rect = pygame.Rect(self.width // 2 - 270, self.height // 2 - 258, 540, 516)
         col = config.UI_GOLD if world.run_victory else config.UI_CRIMSON
         self._panel(rect, border_col=col, fill=(12, 16, 28, 246), radius=14)
 
-        hdr_txt = f"ENDLESS WAVE {world.endless_wave}" if world.endless_mode else (f"DAILY ORRERY  —  {world.daily_date}" if world.daily_mode else ("SECTOR CLEARED" if world.run_victory else "HULL BREACHED"))
-        title = self.f_h1.render(hdr_txt, True, (255, 92, 188) if world.endless_mode else col)
-        self.surface.blit(title, title.get_rect(center=(rect.centerx, rect.y + 36)))
+        is_hunt = getattr(world, "sovereign_hunt_mode", False)
+        if is_hunt:
+            hdr_txt = "SOVEREIGN HUNT CLEARED" if world.run_victory else f"SOVEREIGN HUNT STAGE {getattr(world, 'hunt_stage', 1)}/10"
+        elif world.endless_mode:
+            hdr_txt = f"ENDLESS ABYSS  —  LOOP {getattr(world, 'endless_loop', 1)}"
+        elif world.daily_mode:
+            hdr_txt = f"DAILY ORRERY  —  {world.daily_date}"
+        else:
+            hdr_txt = "SECTOR CLEARED" if world.run_victory else "HULL BREACHED"
+        title = self.f_h1.render(hdr_txt, True, (255, 92, 188) if (world.endless_mode or is_hunt) else col)
+        self.surface.blit(title, title.get_rect(center=(rect.centerx, rect.y + 34)))
 
         rk_col = config.UI_GOLD if world.run_rank == "S" else (config.UI_MINT if world.run_rank == "A" else (config.UI_CYAN if world.run_rank == "B" else config.UI_CRIMSON))
-        rk = self.f_h2.render(f"RANK {world.run_rank}   |   MAX COMBO {world.player.max_combo}   |   HEAT {world.ascension_heat}", True, rk_col)
-        self.surface.blit(rk, rk.get_rect(center=(rect.centerx, rect.y + 68)))
+        diff_name = DIFFICULTY_TIERS[max(0, min(len(DIFFICULTY_TIERS) - 1, getattr(world, "difficulty_idx", 0)))]["name"]
+        rk = self.f_h2.render(f"RANK {world.run_rank}  |  {diff_name}  |  MAX COMBO {world.player.max_combo}", True, rk_col)
+        self.surface.blit(rk, rk.get_rect(center=(rect.centerx, rect.y + 66)))
 
         rt_m, rt_s = divmod(int(world.run_time), 60)
         bt = world.boss_kill_time
         bt_str = f"{int(bt) // 60:02d}:{bt % 60:04.1f}" if (world.run_victory and bt > 0.0) else "-"
         stats = [
-            ("RUN TIME",        f"{rt_m:02d}:{rt_s:02d}", config.UI_CYAN),
-            ("FINAL BOSS TIME", bt_str, config.UI_ORANGE if bt > 0 else config.UI_MUTED),
-            ("SCORE",           f"{world.score:,}", config.UI_TEXT),
-            ("HOSTILES",        str(world.kills), config.UI_CYAN),
-            ("HITS TAKEN",      str(world.player.hits_taken), config.UI_MINT if world.player.hits_taken <= 2 else config.UI_ORANGE),
-            ("AETHERIUM",       f"+{world.aether_earned}", config.UI_GOLD),
-            ("CORES",           f"+{world.cores_earned}", config.UI_VIOLET),
+            ("RUN TIME",         f"{rt_m:02d}:{rt_s:02d}", config.UI_CYAN),
+            ("FINAL BOSS TIME",  bt_str, config.UI_ORANGE if bt > 0 else config.UI_MUTED),
+            ("SCORE",            f"{world.score:,}", config.UI_TEXT),
+            ("HOSTILES",         str(world.kills), config.UI_CYAN),
+            ("AETHERIUM",        f"+{world.aether_earned}", config.UI_GOLD),
+            ("STARLIGHT CORES",  f"+{world.cores_earned}", config.UI_VIOLET),
+            ("SOVEREIGN SHARDS", f"+{getattr(world, 'shards_earned', 0)}", (255, 92, 188)),
         ]
         for i, (k, v, sc) in enumerate(stats):
-            y = rect.y + 102 + i * 32
+            y = rect.y + 100 + i * 32
             self.surface.blit(self.f_bold.render(k, True, config.UI_MUTED), (rect.x + 54, y))
             vs = self.f_h2.render(v, True, sc)
             self.surface.blit(vs, (rect.right - 54 - vs.get_width(), y - 2))
@@ -2004,8 +2425,10 @@ class HUD:
             self.surface.blit(rep, rep.get_rect(center=(rect.centerx, rect.y + 370)))
 
         self._button(pygame.Rect(rect.x + 36, rect.bottom - 62, 218, 40), "ANCHORAGE", "return_hub", None, config.UI_GOLD, mouse_pos)
-        if world.endless_mode:
-            self._button(pygame.Rect(rect.right - 254, rect.bottom - 62, 218, 40), "RETRY ENDLESS", "launch_endless", None, (255, 92, 188), mouse_pos)
+        if is_hunt:
+            self._button(pygame.Rect(rect.right - 254, rect.bottom - 62, 218, 40), "RETRY HUNT", "launch_sovereign_hunt", None, config.UI_CRIMSON, mouse_pos)
+        elif world.endless_mode:
+            self._button(pygame.Rect(rect.right - 254, rect.bottom - 62, 218, 40), "RETRY ABYSS", "launch_endless", None, (255, 92, 188), mouse_pos)
         elif world.daily_mode:
             self._button(pygame.Rect(rect.right - 254, rect.bottom - 62, 218, 40), "RETRY DAILY", "launch_daily", None, config.UI_GOLD, mouse_pos)
         else:

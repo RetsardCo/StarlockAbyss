@@ -15,9 +15,9 @@ TARGET_FPS = 60
 CAMERA_VIEW_H = 820.0
 ARENA_HALF_W = 860.0
 ARENA_HALF_H = 540.0
-# Spacious Soul Knight-style multi-room Anchorage Base!
-HUB_HALF_W = 1220.0
-HUB_HALF_H = 720.0
+# Expanded Grand Multi-Wing Anchorage Base (3 Mode Portals + Pilot Profile + 4 Wings)!
+HUB_HALF_W = 1480.0
+HUB_HALF_H = 880.0
 DOOR_HALF_SPAN = 90.0
 BOSS_TETHER_RADIUS = 1650.0
 
@@ -107,8 +107,17 @@ def default_save_data() -> dict:
         "equipped_relics": {"core": "chrono_lens", "tactical": None, "aux": "aether_magnet"},
         "unlocked_sectors": [0],
         "cleared_sectors": [],
-        "endless_unlocked": False,
+        "endless_unlocked": True,
         "endless_best_wave": 0,
+        "endless_best_loop": 0,
+        "endless_best_bosses": 0,
+        "hunt_best_time": 0.0,
+        "hunt_clears": 0,
+        "sovereign_shards": 0,
+        "difficulty_idx": 0,
+        "profile": {"callsign": "COMMANDER", "emblem": 0},
+        "run_history": [],
+        "achievements": [],
         "total_runs": 0,
         "best_score": 0,
         "codex": {

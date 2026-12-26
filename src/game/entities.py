@@ -166,6 +166,8 @@ class Boss:
     angle: float = 0.0
     phase: int = 1
     prev_phase: int = 1
+    phase_bars_left: int = 2
+    rainbow_phase: bool = False
     attack_cd: float = 1.5
     pattern_idx: int = 0
     hit_flash: float = 0.0

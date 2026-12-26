@@ -18,22 +18,25 @@ from src.engine.vfx_art import draw_black_hole_portal, draw_chamber_walls, draw_
 from src.game.data import SHIP_ORDER, compute_meta_bonuses
 from src.game.entities import Player
 
-# Station interaction terminals positioned at the heart of each themed room!
+# Expanded Grand Anchorage Stations: 3 Mode Portals + Pilot Profile + 4 Specialist Wings + Codex!
 HUB_STATIONS: list[dict] = [
-    {"id": "warp_gate",   "label": "WARP GATE",    "room": "WARP HALL",       "x": 0.0,    "y": 440.0,  "r": 84.0, "hdr": (1.55, 0.65, 2.65), "ui": config.UI_VIOLET, "is_portal": True},
-    {"id": "hangar",      "label": "HANGAR BAY",   "room": "HANGAR WING",     "x": -720.0, "y": 250.0,  "r": 70.0, "hdr": (2.30, 1.72, 0.42), "ui": config.UI_GOLD,   "is_portal": False},
-    {"id": "engineering", "label": "FOUNDRY",      "room": "ROBOTICS BAY",    "x": -720.0, "y": -260.0, "r": 74.0, "hdr": (0.45, 2.15, 2.55), "ui": config.UI_CYAN,   "is_portal": False},
-    {"id": "skills",      "label": "CONSTELLATION","room": "OBSERVATORY",     "x": 720.0,  "y": 250.0,  "r": 74.0, "hdr": (1.80, 0.80, 2.65), "ui": config.UI_VIOLET, "is_portal": False},
-    {"id": "armory",      "label": "RELIC VAULT",  "room": "ARMORY WING",     "x": 720.0,  "y": -260.0, "r": 70.0, "hdr": (0.35, 2.35, 1.48), "ui": config.UI_MINT,   "is_portal": False},
-    {"id": "codex",       "label": "ARCHIVIST AI", "room": "CODEX TERMINAL",  "x": 0.0,    "y": -440.0, "r": 66.0, "hdr": (2.50, 1.38, 0.42), "ui": config.UI_ORANGE, "is_portal": False},
+    {"id": "warp_gate",      "label": "CAMPAIGN GATE",  "room": "CAMPAIGN CONCOURSE", "x": 0.0,    "y": 600.0,  "r": 84.0, "hdr": (1.55, 0.65, 2.65), "ui": config.UI_VIOLET,  "is_portal": True,  "portal_theme": "anomaly"},
+    {"id": "sovereign_hunt", "label": "SOVEREIGN HUNT", "room": "BOSS HUNT PORTAL",   "x": -310.0, "y": 540.0,  "r": 82.0, "hdr": (2.75, 1.85, 0.35), "ui": config.UI_GOLD,    "is_portal": True,  "portal_theme": "treasure"},
+    {"id": "endless_abyss",  "label": "ENDLESS ABYSS",  "room": "INFINITE LOOP GATE", "x": 310.0,  "y": 540.0,  "r": 82.0, "hdr": (2.75, 0.28, 0.62), "ui": config.UI_CRIMSON, "is_portal": True,  "portal_theme": "boss"},
+    {"id": "hangar",         "label": "HANGAR BAY",     "room": "HANGAR WING",        "x": -960.0, "y": 260.0,  "r": 72.0, "hdr": (2.30, 1.72, 0.42), "ui": config.UI_GOLD,    "is_portal": False},
+    {"id": "engineering",    "label": "FOUNDRY",        "room": "ROBOTICS BAY",       "x": -960.0, "y": -280.0, "r": 74.0, "hdr": (0.45, 2.15, 2.55), "ui": config.UI_CYAN,    "is_portal": False},
+    {"id": "skills",         "label": "CONSTELLATION",  "room": "OBSERVATORY",        "x": 960.0,  "y": 260.0,  "r": 74.0, "hdr": (1.80, 0.80, 2.65), "ui": config.UI_VIOLET,  "is_portal": False},
+    {"id": "armory",         "label": "RELIC VAULT",    "room": "ARMORY WING",        "x": 960.0,  "y": -280.0, "r": 72.0, "hdr": (0.35, 2.35, 1.48), "ui": config.UI_MINT,    "is_portal": False},
+    {"id": "profile",        "label": "PILOT PROFILE",  "room": "COMMAND DOSSIER",    "x": -260.0, "y": -540.0, "r": 68.0, "hdr": (0.38, 2.25, 2.65), "ui": config.UI_CYAN,    "is_portal": False},
+    {"id": "codex",          "label": "ARCHIVIST AI",   "room": "CODEX TERMINAL",     "x": 260.0,  "y": -540.0, "r": 68.0, "hdr": (2.50, 1.38, 0.42), "ui": config.UI_ORANGE,  "is_portal": False},
 ]
 
-# Architectural room frames (pure visual deck framing + open wide corridors)
+# Architectural room frames (spacious multi-wing orbital station)
 HUB_ROOMS: list[dict] = [
-    {"cx": -720.0, "cy": 250.0,  "hw": 360.0, "hh": 210.0, "col": (2.15, 1.58, 0.42), "door_side": "E"},
-    {"cx": -720.0, "cy": -260.0, "hw": 360.0, "hh": 210.0, "col": (0.45, 2.05, 2.45), "door_side": "E"},
-    {"cx": 720.0,  "cy": 250.0,  "hw": 360.0, "hh": 210.0, "col": (1.75, 0.78, 2.55), "door_side": "W"},
-    {"cx": 720.0,  "cy": -260.0, "hw": 360.0, "hh": 210.0, "col": (0.35, 2.25, 1.45), "door_side": "W"},
+    {"cx": -960.0, "cy": 260.0,  "hw": 380.0, "hh": 220.0, "col": (2.15, 1.58, 0.42), "door_side": "E"},
+    {"cx": -960.0, "cy": -280.0, "hw": 380.0, "hh": 220.0, "col": (0.45, 2.05, 2.45), "door_side": "E"},
+    {"cx": 960.0,  "cy": 260.0,  "hw": 380.0, "hh": 220.0, "col": (1.75, 0.78, 2.55), "door_side": "W"},
+    {"cx": 960.0,  "cy": -280.0, "hw": 380.0, "hh": 220.0, "col": (0.35, 2.25, 1.45), "door_side": "W"},
 ]
 
 
@@ -117,7 +120,7 @@ class AnchorageHub:
             self.spark_timer = 0.14
             for k in range(2):
                 ang = self.time_sec * 1.4 + k * math.pi
-                sx = -720.0 + math.cos(ang) * 44.0
+                sx = -960.0 + math.cos(ang) * 44.0
                 sy = -260.0 + math.sin(ang) * 44.0
                 r.particles.spawn(
                     sx, sy,
@@ -173,7 +176,7 @@ class AnchorageHub:
 
     def _render_hangar_room(self, r: Renderer2D, t: float) -> None:
         """Display the player's 6 pinned Squadron Showcase ships on glowing hexagonal bays!"""
-        cx, cy = -720.0, 250.0
+        cx, cy = -960.0, 260.0
         owned = self.save_data.get("owned_ships", {})
         disp = [s for s in self.save_data.get("display_ships", []) if s in owned][:6]
         if not disp:
@@ -204,7 +207,7 @@ class AnchorageHub:
 
     def _render_foundry_room(self, r: Renderer2D, t: float) -> None:
         """Animated 4-arm articulated robotic gantry welding around the central upgrade turntable!"""
-        cx, cy = -720.0, -260.0
+        cx, cy = -960.0, -280.0
         col = (0.45, 2.15, 2.55)
         # Rotating central assembly turntable
         r.glow.add_ring(cx, cy, 86.0, 2.0, col, 0.42, 24, t * 0.6, t * 0.6 + 5.2)
@@ -235,7 +238,7 @@ class AnchorageHub:
 
     def _render_observatory_room(self, r: Renderer2D, t: float) -> None:
         """Rotating holographic constellation dome & orbiting star nodes."""
-        cx, cy = 720.0, 250.0
+        cx, cy = 960.0, 260.0
         col = (1.80, 0.80, 2.65)
         r.glow.add_ring(cx, cy, 165.0, 1.8, col, 0.32, 48, t * 0.25, t * 0.25 + 5.6)
         r.glow.add_ring(cx, cy, 120.0, 1.6, config.COL_VEX_CORE, 0.38, 36, -t * 0.45, -t * 0.45 + 4.8)
@@ -247,7 +250,7 @@ class AnchorageHub:
 
     def _render_relic_vault_room(self, r: Renderer2D, t: float) -> None:
         """3 floating crystalline relic pedestals around the Armory altar."""
-        cx, cy = 720.0, -260.0
+        cx, cy = 960.0, -280.0
         eq = self.save_data.get("equipped_relics", {})
         peds = [("core", -185.0, 85.0, config.COL_VEX_GOLD), ("tactical", 185.0, 85.0, config.COL_VEX_CORE), ("aux", 0.0, -145.0, (0.35, 2.35, 1.48))]
         for slot, ox, oy, pcol in peds:
@@ -282,7 +285,7 @@ class AnchorageHub:
             r.glow.add_line(0.0, 0.0, st["x"], st["y"], 2.4 if active else 1.2, col, 0.48 if active else 0.16)
 
             if st["is_portal"]:
-                draw_black_hole_portal(r, st["x"], st["y"], 68.0 if active else 58.0, t, is_boss=False, emit_particles=True)
+                draw_black_hole_portal(r, st["x"], st["y"], 68.0 if active else 58.0, t, theme=st.get("portal_theme", "anomaly"), emit_particles=True)
             else:
                 rad = st["r"] * (1.06 if active else 1.0)
                 r.solid.add_circle_fill(st["x"], st["y"], rad, (0.06, 0.08, 0.14), 0.90, 6)

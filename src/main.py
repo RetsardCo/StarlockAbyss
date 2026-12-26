@@ -8,9 +8,10 @@ from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
 from src.engine.gl_context import GLPipeline
 from src.engine.renderer import Renderer2D
-from src.game.data import GACHA_BANNERS, RELICS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
+from src.game.data import DIFFICULTY_TIERS, GACHA_BANNERS, RELICS, SHARD_EXCLUSIVE_SHIPS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, get_active_banner_rotation, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
+from src.game.net_coop import LocalCoopSession
 from src.game.world import GameWorld
 
 
@@ -56,6 +57,10 @@ class SableOrreryApp:
         self.settings_open: bool = False
         self.active_slider: str | None = None
         self.drag_moved: bool = False
+        self.coop = LocalCoopSession()
+        self.selected_modifiers: set[str] = set()
+        self.editing_callsign: bool = False
+        self.save_data["gacha_banner_idx"] = get_active_banner_rotation()[0]
         self.running = True
         self.clock = pygame.time.Clock()
         self.time_sec = 0.0
@@ -111,26 +116,68 @@ class SableOrreryApp:
             self.hud.gacha_anim_active = False
             self.world.start_attract_mode()
             self.sound.set_bgm("combat")
+        elif action == "set_difficulty":
+            self.save_data["difficulty_idx"] = max(0, min(len(DIFFICULTY_TIERS) - 1, int(payload)))
+            config.write_save_data(self.save_data)
         elif action == "quick_launch":
             self.state = "COMBAT"
             self.active_modal = None
             self.settings_open = False
-            self.world.start_run(0, ascension_heat=self.hud.ascension_heat)
+            self.world.start_run(0, ascension_heat=self.hud.ascension_heat, difficulty_idx=int(self.save_data.get("difficulty_idx", 0)))
         elif action == "launch_sector" or action == "retry_sector":
             self.state = "COMBAT"
             self.active_modal = None
             self.settings_open = False
-            self.world.start_run(int(payload), ascension_heat=self.hud.ascension_heat)
+            self.world.start_run(int(payload), ascension_heat=self.hud.ascension_heat, difficulty_idx=int(self.save_data.get("difficulty_idx", 0)))
         elif action == "launch_daily":
             self.state = "COMBAT"
             self.active_modal = None
             self.settings_open = False
             self.world.start_daily(ascension_heat=max(1, self.hud.ascension_heat))
+        elif action == "launch_sovereign_hunt":
+            self.state = "COMBAT"
+            self.active_modal = None
+            self.settings_open = False
+            self.world.start_sovereign_hunt(
+                modifiers=set(self.selected_modifiers),
+                coop_players=self.coop.player_count,
+                difficulty_idx=int(self.save_data.get("difficulty_idx", 0)),
+            )
         elif action == "launch_endless":
             self.state = "COMBAT"
             self.active_modal = None
             self.settings_open = False
-            self.world.start_endless(ascension_heat=self.hud.ascension_heat)
+            self.world.start_endless(
+                ascension_heat=self.hud.ascension_heat,
+                modifiers=set(self.selected_modifiers),
+                coop_players=self.coop.player_count,
+                difficulty_idx=int(self.save_data.get("difficulty_idx", 0)),
+            )
+        elif action == "toggle_modifier":
+            mid = str(payload)
+            if mid in self.selected_modifiers:
+                self.selected_modifiers.remove(mid)
+            else:
+                self.selected_modifiers.add(mid)
+        elif action == "coop_squad_size":
+            self.coop.simulated_players = max(1, min(4, int(payload)))
+        elif action == "coop_toggle_host":
+            if self.coop.mode == "HOST":
+                self.coop.stop()
+            else:
+                cs = str(self.save_data.get("profile", {}).get("callsign", "PILOT-01"))
+                self.coop.start_host(cs)
+        elif action == "toggle_edit_callsign":
+            self.editing_callsign = not self.editing_callsign
+            if not self.editing_callsign:
+                config.write_save_data(self.save_data)
+        elif action == "set_profile_emblem":
+            self.save_data.setdefault("profile", {"callsign": "PILOT-01", "emblem": 0})["emblem"] = int(payload) % 4
+            config.write_save_data(self.save_data)
+        elif action == "open_history_modal":
+            self.editing_callsign = False
+            self.active_modal = "codex"
+            self.hud.codex_tab = "history"
         elif action == "ascension_heat_delta":
             self.hud.ascension_heat = max(0, min(5, self.hud.ascension_heat + int(payload)))
         elif action == "warp_page":
@@ -148,6 +195,7 @@ class SableOrreryApp:
         elif action == "close_modal":
             self.state = "HUB"
             self.active_modal = None
+            self.editing_callsign = False
             self.hud.gacha_anim_active = False
             self.hud.skill_dragging = False
             self.hub.sync_player_from_save()
@@ -157,19 +205,38 @@ class SableOrreryApp:
             config.write_save_data(self.save_data)
         elif action == "genshin_wish":
             count = int(payload)
-            if self.save_data.get("starlight_cores", 0) >= count:
+            active_b_idx, _ = get_active_banner_rotation()
+            b_idx = int(self.save_data.get("gacha_banner_idx", active_b_idx)) % len(GACHA_BANNERS)
+            if b_idx == active_b_idx and self.save_data.get("starlight_cores", 0) >= count:
                 self.save_data["starlight_cores"] -= count
-                b_idx = int(self.save_data.get("gacha_banner_idx", 0))
                 w_results = [roll_genshin_wish(self.save_data, b_idx) for _ in range(count)]
                 best = max(w_results, key=lambda x: x["rarity_stars"])
                 tag = "NEW!" if best["is_new"] else f"C{best['constellation']}"
-                self.hud.last_gacha_result = f"{SHIPS[best['ship_id']]['short']} ({best['rarity_stars']}* {tag})"
+                self.hud.last_gacha_result = f"{SHIPS[best['ship_id']].get('short', SHIPS[best['ship_id']]['name'])} ({best['rarity_stars']}* {tag})"
                 self.hud.start_wish_anim(w_results)
                 self.sound.play("gacha_spin", 0.9)
                 if any(r["tier"] == "SSR" for r in w_results):
                     self.sound.play("gacha_ssr", 0.98)
                 self.hub.sync_player_from_save()
                 config.write_save_data(self.save_data)
+        elif action == "craft_shard_ship":
+            sid = str(payload)
+            sdef = SHARD_EXCLUSIVE_SHIPS.get(sid)
+            owned = self.save_data.setdefault("owned_ships", {})
+            if sdef and sid not in owned:
+                scost = int(sdef.get("shard_cost", 40))
+                if self.save_data.get("sovereign_shards", 0) >= scost:
+                    self.save_data["sovereign_shards"] -= scost
+                    owned[sid] = {
+                        "stars": 1,
+                        "parts": {"hull": 1, "thrusters": 1, "weapons": 1, "core": 1},
+                        "paint": "default",
+                        "skin": "standard",
+                    }
+                    self.save_data["selected_ship"] = sid
+                    self.hub.sync_player_from_save()
+                    self.sound.play("gacha_ssr", 0.95)
+                    config.write_save_data(self.save_data)
         elif action == "cosmetic_craft_aeth":
             cost = 300
             if self.save_data.get("aetherium", 0) >= cost:
@@ -301,6 +368,8 @@ class SableOrreryApp:
             self.world.resolve_anomaly(int(payload))
         elif action == "pick_mutator":
             self.world.apply_hull_mutator(str(payload))
+        elif action == "pick_team_buff":
+            self.world.apply_team_buff(int(payload))
 
     def _toggle_fullscreen(self) -> None:
         self.fullscreen = not self.fullscreen
@@ -350,13 +419,28 @@ class SableOrreryApp:
                         # ESC opens Settings / Pause menu instead of kicking out of combat!
                         self.settings_open = True
                         self.sound.play("ui_click", 0.85)
+                elif not self.settings_open and self.state == "MODAL" and self.active_modal == "profile" and self.editing_callsign:
+                    prof = self.save_data.setdefault("profile", {"callsign": "PILOT-01", "emblem": 0})
+                    cur = str(prof.get("callsign", "PILOT-01"))
+                    if event.key == pygame.K_RETURN:
+                        self.editing_callsign = False
+                        if not cur.strip():
+                            prof["callsign"] = "PILOT-01"
+                        config.write_save_data(self.save_data)
+                    elif event.key == pygame.K_BACKSPACE:
+                        prof["callsign"] = cur[:-1]
+                    elif event.unicode and (event.unicode.isalnum() or event.unicode in "-_ ") and len(cur) < 14:
+                        prof["callsign"] = (cur + event.unicode.upper())
                 elif not self.settings_open and self.state == "HUB" and event.key in (pygame.K_e, pygame.K_RETURN, pygame.K_SPACE):
                     if self.hub.nearby_station is not None:
                         self.active_modal = self.hub.nearby_station["id"]
                         self.state = "MODAL"
                         self.sound.play("ui_click", 0.85)
                 elif not self.settings_open and self.state == "COMBAT":
-                    if self.world.pending_anomaly:
+                    if getattr(self.world, "pending_team_buff", None):
+                        if event.key in (pygame.K_1, pygame.K_2, pygame.K_3):
+                            self.world.apply_team_buff(event.key - pygame.K_1)
+                    elif self.world.pending_anomaly:
                         if event.key == pygame.K_1:
                             self.world.resolve_anomaly(0)
                         elif event.key == pygame.K_2:
@@ -479,6 +563,7 @@ class SableOrreryApp:
             and self.world.pending_draft is None
             and self.world.pending_anomaly is None
             and self.world.pending_mutator is None
+            and getattr(self.world, "pending_team_buff", None) is None
             and self.world.cutscene_timer <= 0.0
         )
         pygame.mouse.set_visible(not show_reticle)
@@ -500,7 +585,12 @@ class SableOrreryApp:
         elif self.state == "HUB":
             self.hud.draw_hub(self.hub, self.cam, self.save_data, mouse_pos)
         elif self.state == "MODAL" and self.active_modal:
-            self.hud.draw_modal(self.active_modal, self.save_data, mouse_pos)
+            self.hud.draw_modal(
+                self.active_modal, self.save_data, mouse_pos,
+                selected_mods=self.selected_modifiers,
+                coop_session=self.coop,
+                editing_callsign=self.editing_callsign,
+            )
         else:
             self.hud.draw_combat(self.world, self.cam, mouse_pos)
 
@@ -516,6 +606,7 @@ class SableOrreryApp:
                 dt = min(0.05, self.clock.tick(config.TARGET_FPS) / 1000.0)
                 self.step_frame(dt)
         finally:
+            self.coop.stop()
             config.write_save_data(self.save_data)
             self.gl.release()
             pygame.quit()

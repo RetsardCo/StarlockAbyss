@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 
 # ===========================================================================
 # 1. TWELVE HORIZONTALLY BALANCED SHIPS (SOUL KNIGHT DIRECT UNLOCK + WINGMATES)
@@ -219,6 +220,17 @@ GACHA_BANNERS: list[dict] = [
 GACHA_PITY_SR = 10
 GACHA_SOFT_PITY_SSR = 40
 GACHA_PITY_SSR = 50
+BANNER_ROTATION_HOURS = 12
+
+
+def get_active_banner_rotation(now_ts: float | None = None) -> tuple[int, int]:
+    """Returns (active_banner_index, seconds_remaining) for deterministic 12-hour rotation."""
+    ts = time.time() if now_ts is None else now_ts
+    period = BANNER_ROTATION_HOURS * 3600
+    slot = int(ts // period)
+    idx = slot % len(GACHA_BANNERS)
+    rem = int(period - (ts % period))
+    return idx, rem
 
 
 def roll_genshin_wish(save_data: dict, banner_idx: int = 0) -> dict:
@@ -359,7 +371,7 @@ SHIP_PARTS: list[dict] = [
 
 def part_upgrade_cost(part_id: str, current_lv: int) -> int:
     base = next((p["base_cost"] for p in SHIP_PARTS if p["id"] == part_id), 220)
-    return int(base * (1.85 ** max(0, current_lv - 1)))
+    return int(base * 1.45 * (2.25 ** max(0, current_lv - 1)))
 
 
 # ===========================================================================
@@ -978,5 +990,90 @@ ACHIEVEMENTS: list[dict] = [
     {"id": "heat_survivor",   "name": "SOLAR CRUCIBLE",      "desc": "Clear a planet at Ascension Heat 3 or higher.",         "aether": 900,  "cores": 3},
     {"id": "sector_conqueror","name": "SECTOR CONQUEROR",    "desc": "Clear 4 or more unique planets.",                       "aether": 1000, "cores": 3},
     {"id": "grand_orrery",    "name": "SOVEREIGN OF ORRERY", "desc": "Clear all 7 Sector Planets.",                           "aether": 2000, "cores": 5},
-    {"id": "endless_diver",   "name": "ABYSSAL DIVER",       "desc": "Reach Wave 10 in Endless Rift mode.",                   "aether": 1200, "cores": 3},
+    {"id": "endless_diver",   "name": "ABYSSAL DIVER",       "desc": "Clear Loop 2 (Double Boss) in Endless Abyss.",          "aether": 1200, "cores": 3},
+]
+
+# ===========================================================================
+# 9. DIFFICULTY TIERS, SHIP CLASS ROLES, EXCLUSIVE SHARD SHIPS & RUN MODIFIERS
+# ===========================================================================
+DIFFICULTY_TIERS: list[dict] = [
+    {"id": "easy",    "name": "EASY",    "hp_mul": 1.00, "dmg_mul": 1.00, "spd_mul": 1.00, "rew_mul": 1.00, "col": (84, 240, 178)},
+    {"id": "medium",  "name": "MEDIUM",  "hp_mul": 1.38, "dmg_mul": 1.28, "spd_mul": 1.10, "rew_mul": 1.35, "col": (72, 232, 255)},
+    {"id": "hard",    "name": "HARD",    "hp_mul": 1.90, "dmg_mul": 1.60, "spd_mul": 1.20, "rew_mul": 1.85, "col": (255, 168, 62)},
+    {"id": "demonic", "name": "DEMONIC", "hp_mul": 2.65, "dmg_mul": 2.10, "spd_mul": 1.32, "rew_mul": 2.75, "col": (255, 68, 108)},
+]
+
+SHIP_ROLES: dict[str, dict] = {
+    "VANGUARD":   {"name": "VANGUARD",   "tag": "TANK",       "col": (84, 240, 178),  "perk": "+18% Armor & Periodic Team Aegis Barrier"},
+    "SUPPORT":    {"name": "SUPPORT",    "tag": "REPAIR",     "col": (72, 232, 255),  "perk": "Auto-Repair Pulse (+3% HP every 5s) & Shield Regen"},
+    "ASSASSIN":   {"name": "ASSASSIN",   "tag": "STRIKER",    "col": (255, 76, 152),  "perk": "+28% Boss Execution Damage below 35% HP"},
+    "CONTROLLER": {"name": "CONTROLLER", "tag": "DISRUPT",    "col": (190, 118, 255), "perk": "Dash Emits Bullet-Erase Shockwave + Slows Hostiles"},
+    "ARTILLERY":  {"name": "ARTILLERY",  "tag": "SWARM",      "col": (255, 198, 72),  "perk": "+24% AoE Radius & Explosive Swarm Clear"},
+}
+
+SHIP_ROLE_MAP: dict[str, str] = {
+    "solaris_00": "ARTILLERY", "umbra_ix": "ASSASSIN", "mantis_03": "ASSASSIN", "orrery_prime": "CONTROLLER", "hyperion_omega": "ARTILLERY",
+    "seraph_xii": "SUPPORT", "spark_04": "CONTROLLER", "pulse_08": "ARTILLERY", "hive_06": "SUPPORT", "prism_11": "CONTROLLER",
+    "tempest_14": "ASSASSIN", "warden_16": "VANGUARD", "vex_09": "ASSASSIN", "kestrel_iv": "ASSASSIN", "bastion_vii": "VANGUARD",
+    "dart_02": "ASSASSIN", "glint_01": "CONTROLLER", "anvil_05": "VANGUARD", "vector_07": "ASSASSIN", "scout_10": "SUPPORT",
+    "aegis_prime": "VANGUARD", "chronos_zero": "SUPPORT",
+}
+
+# 2 Exclusive Non-Gacha Ships craftable ONLY with Sovereign Shards from Hunt / Endless!
+SHARD_EXCLUSIVE_SHIPS: dict[str, dict] = {
+    "aegis_prime": {
+        "id": "aegis_prime", "name": "AEGIS-PRIME", "short": "AEGIS-PR", "tier": "SSR", "rarity_stars": 5, "base_stars": 5, "shard_cost": 40,
+        "role": "VANGUARD", "wingmate_role": "TANK", "subtitle": "FORTRESS BASTION (SHARD EXCLUSIVE)",
+        "hp": 240, "speed": 318.0, "damage": 22.0, "fire_rate": 3.6, "crit": 0.14, "armor": 0.24,
+        "passive_name": "CITADEL BULWARK", "passive_short": "Auto-Barrier 7s + Reflect", "passive_desc": "Auto-Barrier every 7s + reflects blocked shots.",
+        "ult_name": "AEGIS DOME", "ult_short": "Erase Bullets +3 Shield", "ult_desc": "Erases all hostile bullets & grants +3 Shield + 5s Invuln Burst.",
+    },
+    "chronos_zero": {
+        "id": "chronos_zero", "name": "CHRONOS-ZERO", "short": "CHRONO-0", "tier": "SSR", "rarity_stars": 5, "base_stars": 5, "shard_cost": 40,
+        "role": "SUPPORT", "wingmate_role": "SUPPORT", "subtitle": "TEMPORAL MEDIC (SHARD EXCLUSIVE)",
+        "hp": 190, "speed": 355.0, "damage": 20.0, "fire_rate": 4.1, "crit": 0.16, "armor": 0.12,
+        "passive_name": "CHRONO REPAIR", "passive_short": "+4% HP/5s + 30% Slow", "passive_desc": "Restores +4% HP every 5s & slows nearby enemies 30%.",
+        "ult_name": "TIME REWIND", "ult_short": "+40% Heal + 70% Slow", "ult_desc": "Heals +40% HP, slows all hostiles 70% for 5s & charges Nova.",
+    },
+}
+
+for _sid, _sdef in SHARD_EXCLUSIVE_SHIPS.items():
+    if _sid not in SHIPS:
+        SHIPS[_sid] = _sdef
+    if _sid not in SHIP_ORDER:
+        SHIP_ORDER.append(_sid)
+
+# Rebalance Skill Tree costs upward (2.3x steeper grind so 1 run can't max the tree!)
+for _node in SKILL_TREE.values():
+    if _node.get("cost", 0) > 0:
+        _node["cost"] = int(round(_node["cost"] * 2.3 / 10.0) * 10)
+
+# 12 Icon-Driven Run Modifiers for Sovereign Hunt & Endless Abyss (+Sovereign Shards!)
+RUN_MODIFIERS: list[dict] = [
+    {"id": "mod_fog",         "code": "FOG",  "name": "FOG OF WAR",      "shard_mul": 0.30, "col": (140, 125, 255), "short": "Tight vision halo around ship"},
+    {"id": "mod_siege_laser", "code": "BEAM", "name": "SIEGE LASER",     "shard_mul": 0.35, "col": (255, 130, 62),  "short": "Standing still >1.5s locks laser"},
+    {"id": "mod_ghost_coop",  "code": "GHOST","name": "GHOST PHASE",     "shard_mul": 0.25, "col": (185, 225, 255), "short": "Ship turns invisible periodically"},
+    {"id": "mod_big_bullets", "code": "ORB+", "name": "GIANT BULLETS",   "shard_mul": 0.30, "col": (255, 86, 132),  "short": "Enemy projectiles 1.6x larger"},
+    {"id": "mod_fast_enemies","code": "SPD+", "name": "HYPER HOSTILES",  "shard_mul": 0.35, "col": (255, 198, 72),  "short": "+35% enemy speed & fire rate"},
+    {"id": "mod_big_swarm",   "code": "SWARM","name": "MEGA SWARM",      "shard_mul": 0.40, "col": (255, 118, 78),  "short": "+60% enemy count per wave"},
+    {"id": "mod_titan_hulls", "code": "TITAN","name": "TITAN ENEMIES",   "shard_mul": 0.35, "col": (255, 92, 188),  "short": "Enemies 1.45x larger & +45% HP"},
+    {"id": "mod_double_boss", "code": "2X B", "name": "DOUBLE BOSS",     "shard_mul": 0.65, "col": (255, 58, 92),   "short": "+1 simultaneous Boss per fight"},
+    {"id": "mod_x2_diff",     "code": "2X",   "name": "2X DIFFICULTY",   "shard_mul": 0.55, "col": (255, 68, 68),   "short": "2x Hostile HP & +50% Damage"},
+    {"id": "mod_glass",       "code": "GLAS", "name": "GLASS PROTOCOL",  "shard_mul": 0.45, "col": (96, 238, 255),  "short": "+55% Dmg dealt & taken by all"},
+    {"id": "mod_ricochet",    "code": "RICO", "name": "RICOCHET WALLS",  "shard_mul": 0.30, "col": (84, 240, 178),  "short": "Enemy shots bounce once off walls"},
+    {"id": "mod_zero_g",      "code": "0-G",  "name": "ZERO-G DRIFT",    "shard_mul": 0.25, "col": (170, 145, 255), "short": "Low-friction orbital momentum"},
+]
+
+TEAM_BUFFS: list[dict] = [
+    {"id": "tb_big_shots",  "name": "TITAN SALVO",     "short": "+35% Ally Bullet Size & +12% Dmg", "col": (255, 198, 72)},
+    {"id": "tb_hyper_rof",  "name": "OVERCLOCK SQUAD", "short": "+22% Team Fire Rate",              "col": (72, 232, 255)},
+    {"id": "tb_fast_proj",  "name": "HYPERSONIC RAIL", "short": "+35% Bullet Speed & +1 Pierce",    "col": (178, 128, 255)},
+    {"id": "tb_aegis_wave", "name": "SQUADRON AEGIS",  "short": "+2 Shield & +25% Max HP",          "col": (84, 240, 178)},
+    {"id": "tb_crit_surge", "name": "APEX OPTICS",     "short": "+15% Team Crit & +30% Crit Dmg",   "col": (255, 118, 152)},
+]
+
+MAJOR_TEAM_BUFFS: list[dict] = [
+    {"id": "mtb_nova_core",   "name": "SOVEREIGN OVERDRIVE", "short": "+35% All Dmg, +1 Multishot & Full Heal", "col": (255, 204, 72)},
+    {"id": "mtb_chrono_flux", "name": "CHRONO ASCENSION",    "short": "+35% ROF, -30% Dash CD & +35% Ult",      "col": (72, 232, 255)},
+    {"id": "mtb_immortal",    "name": "CITADEL BLESSING",    "short": "+40% Max HP, +3 Shield & +15% Armor",    "col": (84, 240, 178)},
 ]

@@ -34,14 +34,19 @@ from src.game.data import (
     ACHIEVEMENTS,
     ANOMALY_SHRINES,
     BOSS_TYPES,
+    DIFFICULTY_TIERS,
     DRAFT_RARITIES,
     DUAL_FUSIONS,
     ENDLESS_SECTOR,
     ENEMY_TYPES,
     EVOLUTIONS,
     HULL_MUTATORS,
+    MAJOR_TEAM_BUFFS,
+    RUN_MODIFIERS,
     SECTORS,
+    SHIP_ROLE_MAP,
     SHIPS,
+    TEAM_BUFFS,
     UPGRADES,
     compute_meta_bonuses,
 )
@@ -157,6 +162,22 @@ class GameWorld:
         self.stationary_timer: float = 0.0
         self.active_counter_tag: str = ""
         self.newly_unlocked_achievements: list[str] = []
+        # v2.6: Difficulty Tiers, Run Modifiers, Co-Op Scaling, Multi-Boss, Sovereign Hunt & Endless Loops
+        self.difficulty_idx: int = int(save_data.get("difficulty_idx", 0))
+        self.active_modifiers: set[str] = set()
+        self.coop_players: int = 1
+        self.sovereign_hunt_mode: bool = False
+        self.hunt_stage: int = 0
+        self.endless_loop: int = 1
+        self.endless_boss_idx: int = 0
+        self.endless_bosses_slain: int = 0
+        self.shards_earned: int = 0
+        self.extra_bosses: list[Boss] = []
+        self.pending_team_buff: list[dict] | None = None
+        self.team_bullet_size_mul: float = 1.0
+        self.team_bullet_spd_mul: float = 1.0
+        self.role_tick_timer: float = 0.0
+        self.ghost_alpha: float = 1.0
 
         # Sub-weapon & Boss Signature timers
         self.missile_cd = 0.0
@@ -225,10 +246,44 @@ class GameWorld:
         for _ in range(8):
             self._spawn_enemy(random.choice(["chaser", "splitter", "orbit", "shooter"]), edge_spawn=True)
 
-    def start_run(self, sector_idx: int, ascension_heat: int = 0, daily_seed: int | None = None, daily_date: str = "") -> None:
+    def _diff_spec(self) -> dict:
+        idx = max(0, min(len(DIFFICULTY_TIERS) - 1, int(self.difficulty_idx)))
+        return DIFFICULTY_TIERS[idx]
+
+    def _coop_hp_mul(self) -> float:
+        return {1: 1.0, 2: 1.75, 3: 2.40, 4: 3.00}.get(self.coop_players, 1.0)
+
+    def _shard_multiplier(self) -> float:
+        mod_bonus = sum(m["shard_mul"] for m in RUN_MODIFIERS if m["id"] in self.active_modifiers)
+        return round(1.0 + mod_bonus + (self.coop_players - 1) * 0.15, 2)
+
+    def _all_bosses(self) -> list[Boss]:
+        out: list[Boss] = []
+        if self.boss is not None and self.boss.alive:
+            out.append(self.boss)
+        for eb in self.extra_bosses:
+            if eb.alive:
+                out.append(eb)
+        return out
+
+    def start_run(
+        self,
+        sector_idx: int,
+        ascension_heat: int = 0,
+        daily_seed: int | None = None,
+        daily_date: str = "",
+        difficulty_idx: int | None = None,
+        modifiers: set[str] | list[str] | None = None,
+        coop_players: int = 1,
+    ) -> None:
         self.attract_mode = False
         self.is_open_boss_arena = False
         self.endless_mode = False
+        self.sovereign_hunt_mode = False
+        self.hunt_stage = 0
+        self.endless_loop = 1
+        self.endless_boss_idx = 0
+        self.endless_bosses_slain = 0
         self.endless_wave = 0
         self.endless_wave_delay = 0.0
         self.cutscene_timer = 0.0
@@ -237,6 +292,7 @@ class GameWorld:
         self.pending_draft = None
         self.pending_anomaly = None
         self.pending_mutator = None
+        self.pending_team_buff = None
         self.is_miniboss = False
         self.minibosses_defeated = 0
         self.boss_sigs_drafted = 0
@@ -253,7 +309,15 @@ class GameWorld:
         self.stationary_timer = 0.0
         self.active_counter_tag = ""
         self.newly_unlocked_achievements = []
+        self.shards_earned = 0
+        self.team_bullet_size_mul = 1.0
+        self.team_bullet_spd_mul = 1.0
+        self.role_tick_timer = 0.0
+        self.ghost_alpha = 1.0
         self.ascension_heat = max(0, min(5, int(ascension_heat)))
+        self.difficulty_idx = int(self.save_data.get("difficulty_idx", 0)) if difficulty_idx is None else max(0, min(len(DIFFICULTY_TIERS) - 1, int(difficulty_idx)))
+        self.active_modifiers = set(modifiers or ())
+        self.coop_players = max(1, min(4, int(coop_players)))
         self.daily_mode = daily_seed is not None
         self.daily_date = daily_date
         self.run_rank = "B"
@@ -274,12 +338,20 @@ class GameWorld:
         self.portal_lock_timer = 0.5
 
         self._init_player_from_save()
+        # Apply 5 Ship Class Role passive baselines
+        role = SHIP_ROLE_MAP.get(self.player.ship_id, "ASSASSIN")
+        if role == "VANGUARD":
+            self.player.armor = min(0.65, self.player.armor + 0.18)
+            self.player.shield = max(self.player.shield, 1)
+        elif role == "ARTILLERY":
+            self.player.aoe_mul += 0.24
         if self.ascension_heat > 0:
             self.player.gold_mul += self.ascension_heat * 0.14
             self.player.luck += self.ascension_heat * 0.04
         self.player.x, self.player.y = 0.0, 0.0
         self.enemies.clear()
         self.boss = None
+        self.extra_bosses.clear()
         self.bullets.clear()
         self.lances.clear()
         self.pickups.clear()
@@ -295,12 +367,11 @@ class GameWorld:
 
         self.cam.x, self.cam.y = 0.0, 0.0
         self.sound.set_bgm("combat")
+        diff = self._diff_spec()
         if self.daily_mode:
             self._show_banner(f"DAILY ORRERY {self.daily_date}  |  HEAT {self.ascension_heat}", config.UI_GOLD, 2.6)
-        elif self.ascension_heat > 0:
-            self._show_banner(f"{self.sector['code']}  {self.sector['name']}  |  HEAT {self.ascension_heat}", config.UI_ORANGE, 2.4)
         else:
-            self._show_banner(f"{self.sector['code']}  {self.sector['name']}", self.sector["accent_ui"], 2.4)
+            self._show_banner(f"{self.sector['code']}  {self.sector['name']}  |  {diff['name']}", diff["col"], 2.4)
 
     def start_daily(self, ascension_heat: int = 1) -> None:
         """Launch today's deterministic Daily Seeded Orrery run."""
@@ -309,73 +380,83 @@ class GameWorld:
         sec_idx = seed_val % len(SECTORS)
         self.start_run(sec_idx, ascension_heat=max(1, ascension_heat), daily_seed=seed_val, daily_date=today)
 
-    def start_endless(self, ascension_heat: int = 0) -> None:
-        """Launch Endless Abyss Mode: Open-Space infinite waves with Bosses every 5th wave."""
-        self.start_run(len(SECTORS) - 1, ascension_heat=ascension_heat)
+    def start_sovereign_hunt(self, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None) -> None:
+        """Launch SOVEREIGN HUNT: All-Bosses gauntlet alternating Mini-Boss (Team Buffs) & Final Bosses (Major Buffs) for Sovereign Shards!"""
+        self.start_run(0, ascension_heat=0, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players)
+        self.sovereign_hunt_mode = True
+        self.is_open_boss_arena = True
+        self.hunt_stage = 0
+        self.endless_wave_delay = 0.5
+        self._show_banner(f"SOVEREIGN HUNT  |  SHARD MULT x{self._shard_multiplier():.2f}", config.UI_ORANGE, 2.6)
+
+    def _spawn_hunt_stage(self) -> None:
+        boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
+        tier_i = self.hunt_stage // 2
+        if tier_i >= len(boss_cycle):
+            self._finish_run(victory=True)
+            return
+        is_mb = (self.hunt_stage % 2 == 0)
+        bid = boss_cycle[tier_i]
+        self.is_miniboss = is_mb
+        scale = 0.72 + tier_i * 0.24
+        self._spawn_boss(bid, is_miniboss=is_mb, extra_scale=scale)
+        if self.boss is not None:
+            self.boss.x = self.player.x
+            self.boss.y = self.player.y + 340.0
+            self.cutscene_max = 1.85
+            self.cutscene_timer = 1.85
+            tag = f"HUNT {self.hunt_stage + 1}/10  —  VANGUARD" if is_mb else f"HUNT {self.hunt_stage + 1}/10  —  SOVEREIGN"
+            self.cutscene_title = f"{tag}: {self.boss.name}"
+            self.cutscene_sub = self.boss.subtitle
+            self.sound.set_bgm("boss")
+            self.sound.play("cutscene_boom", 0.95)
+            self._show_banner(self.cutscene_title, config.UI_ORANGE if is_mb else config.UI_CRIMSON, 2.4)
+
+    def start_endless(self, ascension_heat: int = 0, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None) -> None:
+        """Launch ENDLESS ABYSS: Borderless multi-boss loop marathon (Loop 1 = 1 Boss -> Loop 2 = 2 Simultaneous Bosses -> Loop 3 = 3 Bosses!)."""
+        self.start_run(len(SECTORS) - 1, ascension_heat=ascension_heat, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players)
         self.endless_mode = True
         self.is_open_boss_arena = True
         self.sector = dict(ENDLESS_SECTOR)
+        self.endless_loop = 1
+        self.endless_boss_idx = 0
+        self.endless_bosses_slain = 0
         self.endless_wave = 0
-        self.endless_wave_delay = 0.6
-        self._show_banner("ENDLESS ABYSS  —  SURVIVE", ENDLESS_SECTOR["accent_ui"], 2.6)
+        self.endless_wave_delay = 0.5
+        self._show_banner(f"ENDLESS ABYSS  —  LOOP 1  |  SHARDS x{self._shard_multiplier():.2f}", ENDLESS_SECTOR["accent_ui"], 2.6)
 
     def _spawn_endless_wave(self) -> None:
+        """Spawn borderless multi-boss encounter: Loop N spawns N simultaneous bosses with independent AI brains!"""
+        boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
         self.endless_wave += 1
-        w = self.endless_wave
-        if w > 1:
-            wave_gold = int((75 + w * 18) * self.player.gold_mul)
-            self.aether_earned += wave_gold
-            if self.player.room_heal > 0:
-                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.room_heal)
-            if w % 2 == 1:
-                self.player.exp = max(self.player.exp, self.player.exp_next)
-                self._trigger_level_up()
-
-        # Every 5th wave spawns a scaling Grand Bullet-Hell Boss!
-        if w % 5 == 0:
-            boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
-            bid = boss_cycle[((w // 5) - 1) % len(boss_cycle)]
-            self._spawn_boss(bid)
-            if self.boss is not None:
-                scale = 1.0 + (w // 5) * 0.42
-                self.boss.max_hp = BOSS_TYPES[bid]["hp"] * scale
-                self.boss.hp = self.boss.max_hp
-                self.boss.x = self.player.x
-                self.boss.y = self.player.y + 340.0
-                self.cutscene_max = 2.4
-                self.cutscene_timer = 2.4
-                self.cutscene_title = f"WAVE {w}  —  {self.boss.name}"
-                self.cutscene_sub = self.boss.subtitle
-                self.sound.set_bgm("boss")
-                self.sound.play("cutscene_boom", 1.0)
-                self._show_banner(f"ENDLESS BOSS WAVE {w}", config.UI_CRIMSON, 2.8)
-            return
-
-        # Regular Endless Wave: dynamic Threat-Budget squad spawning in a wide ring around the player
-        budget = 16 + w * 5
-        all_kinds = list(ENEMY_TYPES.items())
-        rem = budget
-        safety = 0
-        spawned = 0
-        while rem > 0 and safety < 35 and spawned < 18:
-            safety += 1
-            choices = [(k, v["cost"]) for k, v in all_kinds if v["cost"] <= rem]
-            if not choices:
-                break
-            k, c = random.choice(choices)
-            self._spawn_enemy(k, edge_spawn=True)
-            e = self.enemies[-1]
-            ang = random.uniform(0.0, math.tau)
-            dist = random.uniform(440.0, 680.0)
-            e.x = self.player.x + math.cos(ang) * dist
-            e.y = self.player.y + math.sin(ang) * dist
-            hp_scale = 1.0 + w * 0.14
-            e.hp *= hp_scale
-            e.max_hp *= hp_scale
-            rem -= c
-            spawned += 1
-        self.sound.set_bgm("combat")
-        self._show_banner(f"ENDLESS WAVE {w}", ENDLESS_SECTOR["accent_ui"], 2.0)
+        loop_n = self.endless_loop
+        b_count = min(4, loop_n + (1 if "mod_double_boss" in self.active_modifiers else 0))
+        scale = 0.68 + (loop_n - 1) * 0.35 + self.endless_boss_idx * 0.08
+        self.extra_bosses.clear()
+        self.boss = None
+        self.is_miniboss = False
+        names: list[str] = []
+        for k in range(b_count):
+            bid = boss_cycle[(self.endless_boss_idx + k) % len(boss_cycle)]
+            ang = (math.pi * 0.5) + (k - (b_count - 1) * 0.5) * 0.85
+            bx = self.player.x + math.cos(ang) * 380.0
+            by = self.player.y + math.sin(ang) * 380.0
+            b = self._create_boss_instance(bid, is_miniboss=False, x=bx, y=by, extra_scale=scale)
+            # Offset choreography step so simultaneous bosses weave distinct independent attack rhythms
+            b.pattern_idx = k * 2
+            b.attack_cd = 0.65 + k * 0.55
+            if k == 0:
+                self.boss = b
+            else:
+                self.extra_bosses.append(b)
+            names.append(b.name)
+        self.cutscene_max = 2.0
+        self.cutscene_timer = 2.0
+        self.cutscene_title = f"LOOP {loop_n}  —  {' & '.join(names[:2])}" if b_count > 1 else f"LOOP {loop_n}  —  {names[0]}"
+        self.cutscene_sub = f"{b_count} SIMULTANEOUS SOVEREIGNS  |  STAGE {self.endless_boss_idx + 1}/5"
+        self.sound.set_bgm("boss")
+        self.sound.play("cutscene_boom", 1.0)
+        self._show_banner(self.cutscene_title, config.UI_CRIMSON, 2.6)
 
     def _init_player_from_save(self) -> None:
         bon = compute_meta_bonuses(self.save_data)
@@ -432,6 +513,7 @@ class GameWorld:
         self.hazards.clear()
         self.enemies.clear()
         self.boss = None
+        self.extra_bosses.clear()
         self.portal_lock_timer = 0.85
         self.is_open_boss_arena = False
         self.is_miniboss = False
@@ -505,6 +587,9 @@ class GameWorld:
                 label, col = f"HOSTILE CHAMBER  |  ORBIT {self.dungeon.orbit_code}", config.UI_CYAN
             self._spawn_room_hazards()
             first_wave = list(room.waves.pop(0) if room.waves else list(room.squad))
+            if "mod_big_swarm" in self.active_modifiers and first_wave:
+                extra_cnt = max(1, int(round(len(first_wave) * 0.6)))
+                first_wave.extend(random.choices(first_wave, k=extra_cnt))
             counter_note = self._apply_module_counters(first_wave)
             if counter_note:
                 label = f"{label}  |  {counter_note}"
@@ -585,14 +670,25 @@ class GameWorld:
         elif not self.attract_mode and self.ai.active_mutations and random.random() < (0.45 + self.dungeon.sector_idx * 0.14 + (self.dungeon.orbit - 1) * 0.06):
             mut = random.choice(self.ai.active_mutations)
 
-        heat_hp = 1.0 + self.ascension_heat * 0.22
-        heat_spd = 1.0 + self.ascension_heat * 0.06
-        hp = spec["hp"] * sec_scale * orbit_scale * heat_hp * 1.48
+        diff = self._diff_spec()
+        heat_hp = (1.0 + self.ascension_heat * 0.22) * diff["hp_mul"] * self._coop_hp_mul()
+        heat_spd = (1.0 + self.ascension_heat * 0.06) * diff["spd_mul"]
+        if "mod_x2_diff" in self.active_modifiers:
+            heat_hp *= 2.0
+        if "mod_titan_hulls" in self.active_modifiers:
+            heat_hp *= 1.45
+        if "mod_fast_enemies" in self.active_modifiers:
+            heat_spd *= 1.35
+        # Smooth Early Curve: Orbit-1 is snappier without modules (1.12x), scaling steeper on Orbits 2-5!
+        orbit_base = 1.12 if self.dungeon.orbit == 1 else (1.28 + (self.dungeon.orbit - 2) * 0.16)
+        hp = spec["hp"] * sec_scale * orbit_scale * heat_hp * orbit_base
+        rad = spec["radius"] * (1.45 if "mod_titan_hulls" in self.active_modifiers else 1.0)
         self.enemies.append(Enemy(
             x=x, y=y, kind=kind, hp=hp, max_hp=hp,
             speed=spec["speed"] * (1.0 + min(self.dungeon.sector_idx, 11) * 0.055 + (self.dungeon.orbit - 1) * 0.05) * heat_spd,
-            radius=spec["radius"], exp_val=spec["exp"], score_val=spec["score"],
-            fire_cd=random.uniform(0.42, 1.15), mutation=mut,
+            radius=rad, exp_val=spec["exp"], score_val=spec["score"],
+            fire_cd=random.uniform(0.42, 1.15) * (0.75 if "mod_fast_enemies" in self.active_modifiers else 1.0),
+            mutation=mut,
             flank_sign=random.choice((-1.0, 1.0)),
         ))
         if not self.attract_mode:
@@ -600,29 +696,47 @@ class GameWorld:
             if kind not in seen:
                 seen.append(kind)
 
-    def _spawn_boss(self, boss_id: str, is_miniboss: bool = False) -> None:
+    def _create_boss_instance(self, boss_id: str, is_miniboss: bool = False, x: float = 0.0, y: float = 220.0, extra_scale: float = 1.0) -> Boss:
         spec = BOSS_TYPES.get(boss_id, BOSS_TYPES["boss_helios"])
-        sec_scale = 1.0 + self.dungeon.sector_idx * 0.55
-        hp_mul = 0.90 if is_miniboss else 1.85
-        hp = spec["hp"] * sec_scale * hp_mul * (1.0 + self.ascension_heat * 0.24)
+        diff = self._diff_spec()
+        sec_scale = 1.0 + self.dungeon.sector_idx * 0.50
+        # Final Bosses have 3 full HP bars (phase_bars_left=2) so each bar is 0.78x base -> 2.34x total effective HP!
+        bar_mul = 0.85 if is_miniboss else 0.78
+        mod_hp = (2.0 if "mod_x2_diff" in self.active_modifiers else 1.0) * (1.45 if "mod_titan_hulls" in self.active_modifiers else 1.0)
+        hp = spec["hp"] * sec_scale * bar_mul * (1.0 + self.ascension_heat * 0.24) * diff["hp_mul"] * self._coop_hp_mul() * mod_hp * extra_scale
         bname = f"VANGUARD {spec['name']}" if is_miniboss else spec["name"]
-        bsub = "ORBIT-3 MINI-BOSS" if is_miniboss else spec.get("subtitle", "PRIME GUARDIAN")
-        self.boss = Boss(
-            x=0.0, y=185.0 if is_miniboss else 220.0, boss_id=boss_id, name=bname,
+        bsub = "VANGUARD MINI-BOSS" if is_miniboss else spec.get("subtitle", "PRIME GUARDIAN")
+        b = Boss(
+            x=x, y=y, boss_id=boss_id, name=bname,
             subtitle=bsub,
-            hp=hp, max_hp=hp, radius=spec["radius"] * (0.86 if is_miniboss else 1.0),
+            hp=hp, max_hp=hp,
+            radius=spec["radius"] * (0.86 if is_miniboss else 1.0) * (1.25 if "mod_titan_hulls" in self.active_modifiers else 1.0),
             score_val=int(spec["score"] * (0.55 if is_miniboss else 1.0)),
             mutations=list(self.ai.active_mutations),
+            phase_bars_left=0 if is_miniboss else 2,
+            rainbow_phase=False,
         )
+        if not self.attract_mode:
+            b_seen = self.save_data.setdefault("codex", {}).setdefault("bosses_seen", [])
+            if boss_id not in b_seen:
+                b_seen.append(boss_id)
+        return b
+
+    def _spawn_boss(self, boss_id: str, is_miniboss: bool = False, extra_scale: float = 1.0) -> None:
+        self.extra_bosses.clear()
+        self.boss = self._create_boss_instance(boss_id, is_miniboss=is_miniboss, x=0.0, y=185.0 if is_miniboss else 220.0, extra_scale=extra_scale)
+        if "mod_double_boss" in self.active_modifiers:
+            boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
+            alt_id = boss_cycle[(boss_cycle.index(boss_id) + 1) % len(boss_cycle)] if boss_id in boss_cycle else "boss_helios"
+            b2 = self._create_boss_instance(alt_id, is_miniboss=is_miniboss, x=240.0, y=220.0, extra_scale=extra_scale * 0.85)
+            b2.pattern_idx = 2
+            b2.attack_cd = 1.2
+            self.extra_bosses.append(b2)
         if not is_miniboss:
             self.boss_fight_timer = 0.0
             self.boss_kill_time = 0.0
         self.boss_dps_window_timer = 0.0
         self.boss_dps_window_dmg = 0.0
-        if not self.attract_mode:
-            b_seen = self.save_data.setdefault("codex", {}).setdefault("bosses_seen", [])
-            if boss_id not in b_seen:
-                b_seen.append(boss_id)
 
     # -----------------------------------------------------------------------
     # MAIN UPDATE LOOP
@@ -667,10 +781,10 @@ class GameWorld:
         if self.attract_mode:
             move_x, move_y, mouse_world, firing, dash_pressed, ult_pressed = self._attract_ai_controls()
         else:
-            if self.run_over or self.pending_draft is not None or self.pending_anomaly is not None or self.pending_mutator is not None:
+            if self.run_over or self.pending_draft is not None or self.pending_anomaly is not None or self.pending_mutator is not None or self.pending_team_buff is not None:
                 return
             self.run_time += dt
-            if self.boss is not None and self.boss.alive and (not self.is_miniboss) and not self.endless_mode:
+            if self._all_bosses() and (not self.is_miniboss) and not self.endless_mode:
                 self.boss_fight_timer += dt
             self.lifesteal_pool_timer += dt
             if self.lifesteal_pool_timer >= 1.0:
@@ -682,16 +796,39 @@ class GameWorld:
             if self.boss_dps_window_timer >= 0.25:
                 self.boss_dps_window_timer -= 0.25
                 self.boss_dps_window_dmg = 0.0
-            if (self.enemies or (self.boss is not None and self.boss.alive)) and math.hypot(move_x, move_y) < 0.12:
+            # Ghost Phase Modifier: periodically phases ship invisible!
+            if "mod_ghost_coop" in self.active_modifiers:
+                phase_t = self.run_time % 6.7
+                self.ghost_alpha = 0.10 if phase_t >= 4.5 else 1.0
+            else:
+                self.ghost_alpha = 1.0
+            # Live Ship Class Role Periodic Perks (SUPPORT repair pulse & VANGUARD auto-barrier)
+            role = SHIP_ROLE_MAP.get(self.player.ship_id, "ASSASSIN")
+            self.role_tick_timer += dt
+            if role == "SUPPORT" and self.role_tick_timer >= 5.0:
+                self.role_tick_timer = 0.0
+                heal_pct = 0.04 if self.player.ship_id == "chronos_zero" else 0.03
+                if self.player.hp < self.player.max_hp:
+                    gain = self.player.max_hp * heal_pct
+                    self.player.hp = min(self.player.max_hp, self.player.hp + gain)
+                    self.texts.append(FloatingText(self.player.x, self.player.y + 28, f"REPAIR +{int(gain)}", config.UI_MINT, 0.65, 0.65))
+            elif role == "VANGUARD" and self.role_tick_timer >= (7.0 if self.player.ship_id == "aegis_prime" else 9.0):
+                self.role_tick_timer = 0.0
+                cap = 3 if self.player.ship_id == "aegis_prime" else 2
+                if self.player.shield < cap:
+                    self.player.shield += 1
+                    self.texts.append(FloatingText(self.player.x, self.player.y + 28, "AEGIS BARRIER", config.UI_MINT, 0.65, 0.65))
+            # Standing-Still Siege Lock ONLY when opt-in modifier 'mod_siege_laser' is active!
+            if "mod_siege_laser" in self.active_modifiers and (self.enemies or self._all_bosses()) and math.hypot(move_x, move_y) < 0.12:
                 self.stationary_timer += dt
-                if self.stationary_timer >= 1.75:
-                    self.stationary_timer = 0.55
+                if self.stationary_timer >= 1.55:
+                    self.stationary_timer = 0.45
                     ang = random.uniform(0.0, math.tau)
                     sx = self.player.x + math.cos(ang) * 420.0
                     sy = self.player.y + math.sin(ang) * 420.0
                     dx = (self.player.x - sx) / 420.0
                     dy = (self.player.y - sy) / 420.0
-                    self.lances.append(TelegraphLance(sx, sy, dx, dy, 880.0, 0.72, 0.72, 0.16, config.COL_ENEMY_SOLAR))
+                    self.lances.append(TelegraphLance(sx, sy, dx, dy, 880.0, 0.72, 0.72, 22.0, config.COL_ENEMY_SOLAR))
                     self.texts.append(FloatingText(self.player.x, self.player.y + 34, "SIEGE LOCK! MOVE!", config.UI_ORANGE, 0.75, 0.75))
             else:
                 self.stationary_timer = max(0.0, self.stationary_timer - dt * 1.6)
@@ -811,6 +948,15 @@ class GameWorld:
                         self.lightning_arcs.append((px0, py0, tgt.x, tgt.y, 0.22))
                         self._damage_hostile(tgt, p.damage * 1.8, crit=True, source="lightning_aoe")
                         px0, py0 = tgt.x, tgt.y
+            # CONTROLLER Role Perk: Dash erases nearby enemy bullets & slows hostiles!
+            if SHIP_ROLE_MAP.get(p.ship_id) == "CONTROLLER":
+                for bl in self.bullets:
+                    if not bl.friendly and bl.alive and math.hypot(bl.x - p.x, bl.y - p.y) <= 135.0:
+                        bl.alive = False
+                for h in self._all_hostiles():
+                    if math.hypot(h.x - p.x, h.y - p.y) <= 200.0:
+                        h.slow_timer = max(h.slow_timer, 2.0)
+                self.cam.add_shockwave(p.x, p.y, 0.04, 1.35)
 
         if p.dash_timer > 0.0:
             p.dash_timer -= dt
@@ -818,16 +964,17 @@ class GameWorld:
             p.vx = p.dash_dir_x * dash_spd
             p.vy = p.dash_dir_y * dash_spd
         else:
+            drag_eff = self.sector["drag_mul"] * (0.38 if "mod_zero_g" in self.active_modifiers else 1.0)
             mag = math.hypot(move_x, move_y)
             if mag > 0.01:
                 nx, ny = move_x / mag, move_y / mag
-                accel = 13.5 * self.sector["drag_mul"]
+                accel = 13.5 * drag_eff
                 p.vx += (nx * p.speed - p.vx) * min(1.0, dt * accel)
                 p.vy += (ny * p.speed - p.vy) * min(1.0, dt * accel)
                 if not self.attract_mode:
                     self.ai.record("kiting", dt * 3.5)
             else:
-                damp = math.exp(-8.5 * self.sector["drag_mul"] * dt)
+                damp = math.exp(-8.5 * drag_eff * dt)
                 p.vx *= damp
                 p.vy *= damp
 
@@ -871,6 +1018,8 @@ class GameWorld:
     def _effective_damage(self) -> float:
         p = self.player
         dmg = p.damage
+        if "mod_glass" in self.active_modifiers:
+            dmg *= 1.55
         if p.ship_id == "kestrel_iv" and math.hypot(p.vx, p.vy) > p.speed * 0.72:
             dmg *= 1.25
         b_lv = p.upgrades.get("berserk_core", 0)
@@ -957,9 +1106,11 @@ class GameWorld:
             bcol = config.COL_ALLY_CRIT if crit else col
             bx = p.x + math.cos(ang) * 20.0
             by = p.y + math.sin(ang) * 20.0
+            eff_spd = spd * self.team_bullet_spd_mul
+            eff_rad = (5.5 if not is_evo else 6.5) * self.team_bullet_size_mul
             self.bullets.append(Bullet(
-                x=bx, y=by, vx=math.cos(ang) * spd, vy=math.sin(ang) * spd,
-                damage=d, radius=5.5 if not is_evo else 6.5, life=1.45,
+                x=bx, y=by, vx=math.cos(ang) * eff_spd, vy=math.sin(ang) * eff_spd,
+                damage=d, radius=eff_rad, life=1.45,
                 friendly=True, col=bcol, kind="bolt", pierce=p.pierce, crit=crit,
             ))
 
@@ -1206,6 +1357,19 @@ class GameWorld:
                 if not b.friendly:
                     b.alive = False
             self._radial_explosion(p.x, p.y, 380.0, p.damage * 4.8 * p.ability_pwr, config.COL_SHIELD)
+        elif p.ship_id == "aegis_prime":
+            p.shield = max(p.shield, 3)
+            p.invuln = max(p.invuln, 3.0)
+            for b in self.bullets:
+                if not b.friendly:
+                    b.alive = False
+            self._radial_explosion(p.x, p.y, 440.0, p.damage * 5.8 * p.ability_pwr, (0.42, 2.80, 2.25))
+        elif p.ship_id == "chronos_zero":
+            p.hp = min(p.max_hp, p.hp + p.max_hp * 0.40)
+            self.freeze_timer = max(self.freeze_timer, 3.2)
+            for h in self._all_hostiles():
+                h.slow_timer = max(h.slow_timer, 5.0)
+            self._radial_explosion(p.x, p.y, 360.0, p.damage * 4.6 * p.ability_pwr, (1.95, 0.72, 2.95))
 
     def _update_subweapons(self, dt: float) -> None:
         p = self.player
@@ -1915,9 +2079,13 @@ class GameWorld:
     # GRAND OPEN-SPACE TERRARIA BULLET-HELL BOSS AI + PHASE TRANSITIONS
     # -----------------------------------------------------------------------
     def _update_boss(self, dt: float) -> None:
-        b = self.boss
-        if b is None or not b.alive:
+        bosses = self._all_bosses()
+        if not bosses:
             return
+        for idx, b in enumerate(bosses):
+            self._update_single_boss(b, dt, idx, len(bosses))
+
+    def _update_single_boss(self, b: Boss, dt: float, boss_idx: int = 0, total_bosses: int = 1) -> None:
         b.hit_flash = max(0.0, b.hit_flash - dt)
         b.invuln_timer = max(0.0, b.invuln_timer - dt)
 
@@ -1930,9 +2098,9 @@ class GameWorld:
         p = self.player
         b.angle = math.atan2(p.y - b.y, p.x - b.x)
 
-        # Check 3-Phase Thresholds (67% -> Phase 2, 34% -> Phase 3)
+        # Single-bar mini-bosses enrage at 50%; Final Bosses use full 3-Bar Refill Cutscenes in _damage_hostile!
         hp_frac = b.hp / max(1.0, b.max_hp)
-        target_phase = 3 if hp_frac <= 0.34 else (2 if hp_frac <= 0.67 else 1)
+        target_phase = (2 if (b.phase_bars_left == 0 and self.is_miniboss and hp_frac <= 0.50) else b.phase)
         if target_phase > b.phase:
             b.phase = target_phase
             b.phase_trans_timer = 1.65
@@ -2019,9 +2187,10 @@ class GameWorld:
                     ))
                 self.sound.play("nova", 0.7)
         else:
-            # Deliberate Open-Space Orbit around Player
-            orbit_r = 360.0 if b.sun_dance_timer <= 0.0 else 280.0
-            orbit_a = self.time_sec * (0.55 + b.phase * 0.12)
+            # Deliberate Open-Space Orbit around Player (spreads cleanly when multiple bosses are active!)
+            orbit_r = (360.0 if b.sun_dance_timer <= 0.0 else 280.0) + (boss_idx * 45.0)
+            ang_off = boss_idx * (math.tau / max(1, total_bosses))
+            orbit_a = self.time_sec * (0.55 + b.phase * 0.12) * (1.0 if boss_idx % 2 == 0 else -0.88) + ang_off
             tx = p.x + math.cos(orbit_a) * orbit_r
             ty = p.y + math.sin(orbit_a) * (orbit_r * 0.82)
             follow_rate = 1.45 + b.phase * 0.25
@@ -2444,6 +2613,14 @@ class GameWorld:
                             b.y = max(-config.ARENA_HALF_H + 14, min(config.ARENA_HALF_H - 14, b.y))
                         b.hit_ids.clear()
                         self.r.particles.burst(b.x, b.y, b.col, count=6, speed_min=60, speed_max=160, size=6.0, life=0.22, shape=3.0)
+                    elif (not b.friendly) and ("mod_ricochet" in self.active_modifiers) and b.bounces == 0:
+                        b.bounces = -1
+                        if hit_wx:
+                            b.vx = -b.vx
+                            b.x = max(-config.ARENA_HALF_W + 14, min(config.ARENA_HALF_W - 14, b.x))
+                        if hit_wy:
+                            b.vy = -b.vy
+                            b.y = max(-config.ARENA_HALF_H + 14, min(config.ARENA_HALF_H - 14, b.y))
                     else:
                         if b.friendly and b.kind == "mortar":
                             self._mortar_detonate(b)
@@ -2548,7 +2725,8 @@ class GameWorld:
                         if not self.attract_mode:
                             self.texts.append(FloatingText(p.x, p.y + 28, "SIPHON +SHIELD", config.UI_CYAN, 0.7, 0.7))
                     continue
-                if d < p.radius + b.radius - 3.0:
+                eff_br = b.radius * (1.6 if "mod_big_bullets" in self.active_modifiers else 1.0)
+                if d < p.radius + eff_br - 3.0:
                     b.alive = False
                     self._damage_player(b.damage)
                 elif d < p.radius + b.radius + 34.0 and b.life > 0.2:
@@ -2620,6 +2798,9 @@ class GameWorld:
             dmg *= 1.35
         if isinstance(h, Boss):
             dmg *= self.player.boss_dmg_mul
+            # ASSASSIN Role Perk: +28% execution damage vs low-HP Bosses!
+            if SHIP_ROLE_MAP.get(self.player.ship_id) == "ASSASSIN" and (h.hp / max(1.0, h.max_hp)) <= 0.35:
+                dmg *= 1.28
             cap = h.max_hp * 0.065
             rem = max(0.0, cap - self.boss_dps_window_dmg)
             if dmg > rem:
@@ -2642,6 +2823,41 @@ class GameWorld:
             col = config.UI_GOLD if crit else (config.UI_VIOLET if h.shred_timer > 0.0 else config.UI_TEXT)
             self.texts.append(FloatingText(h.x + random.uniform(-10, 10), h.y + 18, f"{int(dmg)}", col, 0.45, 0.45, 1.15 if crit else 0.92))
         if h.hp <= 0.0:
+            # 3-BAR FULL-REFILL FINAL BOSS PHASE TRANSITION + PRISMATIC RAINBOW FINAL PHASE!
+            if isinstance(h, Boss) and h.phase_bars_left > 0:
+                h.phase_bars_left -= 1
+                h.phase = min(3, h.phase + 1)
+                h.hp = h.max_hp
+                h.invuln_timer = 1.65
+                h.phase_trans_timer = 1.55
+                h.sun_dance_timer = 0.0
+                h.sun_dance_warn = 0.0
+                h.dash_timer = 0.0
+                h.dash_warn_timer = 0.0
+                h.bullet_hell_timer = 0.0
+                h.sub_burst_left = 0
+                h.pattern_idx = 0
+                h.attack_cd = 0.85
+                for bl in self.bullets:
+                    if not bl.friendly:
+                        bl.alive = False
+                self.lances.clear()
+                self.cam.add_shake(18.0)
+                self.cam.add_shockwave(h.x, h.y, 0.10, 2.3)
+                self.sound.play("boss_phase", 1.0)
+                self.cutscene_max = 1.55
+                self.cutscene_timer = 1.55
+                if h.phase >= 3:
+                    h.rainbow_phase = True
+                    self.cutscene_title = f"{h.name}  —  FINAL PHASE"
+                    self.cutscene_sub = "PRISMATIC OVERDRIVE  |  FULL HULL RESTORED"
+                    self._show_banner("FINAL PHASE — PRISMATIC OVERDRIVE!", config.UI_GOLD, 2.8)
+                else:
+                    self.cutscene_title = f"{h.name}  —  PHASE II"
+                    self.cutscene_sub = "OVERDRIVE AWAKENING  |  FULL HULL RESTORED"
+                    self._show_banner("PHASE II — HULL RESTORED!", config.UI_VIOLET, 2.5)
+                self.r.particles.burst(h.x, h.y, config.COL_ENEMY_PRISM, count=68, speed_min=120, speed_max=540, size=14.0, life=0.85, shape=3.0, ring=True)
+                return
             h.alive = False
             self._on_hostile_killed(h)
 
@@ -2692,25 +2908,64 @@ class GameWorld:
             self.cam.add_shockwave(h.x, h.y, 0.10, 2.2)
             self.r.particles.burst(h.x, h.y, config.COL_VEX_GOLD, count=72, speed_min=100, speed_max=540, size=15.0, life=0.85, shape=3.0, ring=True)
             self.sound.play("kill_heavy", 1.0)
-            self.boss = None
+            if h is self.boss:
+                self.boss = None
+            self.extra_bosses = [eb for eb in self.extra_bosses if eb.alive]
+            if self.boss is None and self.extra_bosses:
+                self.boss = self.extra_bosses.pop(0)
+            # If another simultaneous boss is still alive, keep fighting!
+            if self._all_bosses():
+                self.endless_bosses_slain += 1 if self.endless_mode else 0
+                self._show_banner(f"{h.name} DOWN! {len(self._all_bosses())} REMAINING", config.UI_GOLD, 2.0)
+                return
             self.lances.clear()
             for bl in self.bullets:
                 if not bl.friendly:
                     bl.alive = False
+            # 1. ENDLESS ABYSS MULTI-BOSS LOOP PROGRESSION
             if self.endless_mode:
-                self.cores_earned += 2
-                self.aether_earned += int((220 + self.endless_wave * 35) * self.player.gold_mul)
-                self.endless_wave_delay = 1.8
-                self.sound.set_bgm("combat")
-                self._show_banner("BOSS SLAIN  +2 CORES", config.UI_GOLD, 2.4)
+                self.endless_bosses_slain += 1
+                smul = self._shard_multiplier()
+                shard_gain = max(1, int(round((2 + self.endless_loop) * smul)))
+                self.shards_earned += shard_gain
+                self.cores_earned += 1
+                self.aether_earned += int((95 + self.endless_loop * 35) * self.player.gold_mul)
+                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.22)
+                self.endless_boss_idx += 1
+                loop_done = False
+                if self.endless_boss_idx >= 5:
+                    self.endless_boss_idx = 0
+                    self.endless_loop += 1
+                    loop_done = True
+                self.endless_wave_delay = 1.4
+                self.pending_team_buff = list(MAJOR_TEAM_BUFFS) if loop_done else random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS)))
+                self._show_banner(f"LOOP {self.endless_loop} UNLOCKED! +{shard_gain} SHARDS" if loop_done else f"BOSS SLAIN  +{shard_gain} SHARDS", config.UI_GOLD, 2.6)
                 return
+            # 2. SOVEREIGN HUNT ALL-BOSSES GAUNTLET
+            if self.sovereign_hunt_mode:
+                smul = self._shard_multiplier()
+                was_mb = self.is_miniboss
+                shard_gain = max(1, int(round((2 if was_mb else 5) * smul)))
+                self.shards_earned += shard_gain
+                self.aether_earned += int((55 if was_mb else 120) * self.player.gold_mul)
+                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.25)
+                self.hunt_stage += 1
+                if self.hunt_stage >= 10:
+                    self.boss_kill_time = self.boss_fight_timer
+                    self._finish_run(victory=True)
+                    return
+                self.endless_wave_delay = 1.2
+                self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS))) if was_mb else list(MAJOR_TEAM_BUFFS)
+                self._show_banner(f"STAGE {self.hunt_stage}/10 CLEARED  +{shard_gain} SHARDS", config.UI_GOLD, 2.4)
+                return
+            # 3. CAMPAIGN MINI-BOSS & FINAL BOSS
             if self.is_miniboss:
                 self.is_miniboss = False
                 self.minibosses_defeated += 1
                 self.dungeon.current_room.cleared = True
                 self.orbit_portal_active = True
                 self.portal_lock_timer = 1.1
-                self.aether_earned += int(110 * self.player.gold_mul)
+                self.aether_earned += int(45 * self.player.gold_mul)
                 self.pickups.append(Pickup(0.0, -70.0, 0.0, 0.0, "med", 45.0))
                 self.sound.set_bgm("combat")
                 self._show_banner("MINI-BOSS SLAIN! WARP PORTAL OPEN", config.UI_GOLD, 2.6)
@@ -2723,6 +2978,11 @@ class GameWorld:
 
         self.score += int(h.score_val * p.combo_mult)
         self.r.particles.burst(h.x, h.y, config.COL_ENEMY_ORB, count=18, speed_min=80, speed_max=300, size=9.0, life=0.40, shape=3.0, ring=True)
+        if SHIP_ROLE_MAP.get(p.ship_id) == "ARTILLERY" and not self.attract_mode:
+            for nb in self.enemies:
+                if nb.alive and nb is not h and math.hypot(nb.x - h.x, nb.y - h.y) <= 95.0:
+                    nb.hp -= p.damage * 0.45
+                    nb.hit_flash = 0.08
         if not self.attract_mode:
             self.sound.play("kill", 0.55)
             kills_map = self.save_data.setdefault("codex", {}).setdefault("enemy_kills", {})
@@ -2733,12 +2993,12 @@ class GameWorld:
                 self.enemies.append(Enemy(h.x + ox, h.y, "chaser", 34.0, 34.0, 200.0, 12.0, 8, 35))
 
         self.pickups.append(Pickup(h.x, h.y, random.uniform(-45, 45), random.uniform(-45, 45), "exp", float(h.exp_val)))
-        # Close-Kill Geoms: aggressive close-range kills (<185px) drop bonus Aetherium + EXP!
+        # Economy Rebalance: Reined-in Aetherium drops so skill tree & upgrades feel earned
         if not self.attract_mode and math.hypot(h.x - p.x, h.y - p.y) < 185.0:
-            self.pickups.append(Pickup(h.x, h.y, random.uniform(-80, 80), random.uniform(-80, 80), "aetherium", 10.0 * min(2.5, p.combo_mult * 0.5 + 0.5)))
+            self.pickups.append(Pickup(h.x, h.y, random.uniform(-80, 80), random.uniform(-80, 80), "aetherium", 4.0 * min(2.0, p.combo_mult * 0.4 + 0.6)))
             self.texts.append(FloatingText(h.x, h.y + 24, f"CLOSE x{p.combo_mult:.1f}", config.UI_GOLD, 0.55, 0.55))
-        elif random.random() < 0.28 + min(0.25, (p.combo_mult - 1.0) * 0.05):
-            self.pickups.append(Pickup(h.x, h.y, random.uniform(-65, 65), random.uniform(-65, 65), "aetherium", 8.0))
+        elif random.random() < 0.24 + min(0.20, (p.combo_mult - 1.0) * 0.04):
+            self.pickups.append(Pickup(h.x, h.y, random.uniform(-65, 65), random.uniform(-65, 65), "aetherium", 3.0))
         if random.random() < 0.05 and p.hp < p.max_hp * 0.85:
             self.pickups.append(Pickup(h.x, h.y, 0.0, 0.0, "med", 22.0))
 
@@ -2757,7 +3017,9 @@ class GameWorld:
         p.hits_taken += 1
         p.combo_count = p.combo_count // 2
         p.combo_mult = max(1.0, min(8.0, round(1.0 + p.combo_count * (0.15 * p.combo_bonus), 2)))
-        dmg_scale = 1.0 + self.dungeon.sector_idx * 0.14 + (self.dungeon.orbit - 1) * 0.08 + self.ascension_heat * 0.10
+        diff = self._diff_spec()
+        mod_dmg = (1.5 if "mod_x2_diff" in self.active_modifiers else 1.0) * (1.55 if "mod_glass" in self.active_modifiers else 1.0)
+        dmg_scale = (1.0 + self.dungeon.sector_idx * 0.14 + (self.dungeon.orbit - 1) * 0.08 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg
         dmg = max(6.0, raw_dmg * dmg_scale * (1.0 - p.armor))
         p.hp = max(0.0, p.hp - dmg)
         p.invuln = 0.55
@@ -3045,20 +3307,65 @@ class GameWorld:
         self.pending_draft = None
         self.sound.play("ui_click", 0.9)
 
+    def apply_team_buff(self, idx: int) -> None:
+        if not self.pending_team_buff or idx < 0 or idx >= len(self.pending_team_buff):
+            return
+        b = self.pending_team_buff[idx]
+        bid = b["id"]
+        p = self.player
+        if bid == "tb_big_shots":
+            self.team_bullet_size_mul = min(2.4, self.team_bullet_size_mul + 0.35)
+            p.damage *= 1.12
+        elif bid == "tb_hyper_rof":
+            p.fire_rate *= 1.22
+        elif bid == "tb_fast_proj":
+            self.team_bullet_spd_mul = min(2.2, self.team_bullet_spd_mul + 0.35)
+            p.pierce += 1
+        elif bid == "tb_aegis_wave":
+            p.shield = min(5, p.shield + 2)
+            p.max_hp *= 1.25
+            p.hp = min(p.max_hp, p.hp + p.max_hp * 0.25)
+        elif bid == "tb_crit_surge":
+            p.crit_chance = min(0.95, p.crit_chance + 0.15)
+            p.crit_mult += 0.30
+        elif bid == "mtb_nova_core":
+            p.damage *= 1.35
+            p.multishot += 1
+            p.hp = p.max_hp
+        elif bid == "mtb_chrono_flux":
+            p.fire_rate *= 1.35
+            p.dash_cd_max = max(0.38, p.dash_cd_max * 0.70)
+            p.ult_charge_mul += 0.35
+        elif bid == "mtb_immortal":
+            p.max_hp *= 1.40
+            p.hp = p.max_hp
+            p.shield = min(6, p.shield + 3)
+            p.armor = min(0.75, p.armor + 0.15)
+        self.pending_team_buff = None
+        self.sound.play("level_up", 0.92)
+        self._show_banner(f"SQUADRON BUFF: {b['name']}", b["col"], 2.2)
+
     def _check_room_clear_and_portals(self, dt: float) -> None:
         if self.attract_mode:
             return
         if self.endless_mode:
-            if not self.enemies and self.boss is None:
+            if not self.enemies and not self._all_bosses():
                 if self.endless_wave_delay > 0.0:
                     self.endless_wave_delay -= dt
                 else:
                     self._spawn_endless_wave()
             return
+        if self.sovereign_hunt_mode:
+            if not self.enemies and not self._all_bosses():
+                if self.endless_wave_delay > 0.0:
+                    self.endless_wave_delay -= dt
+                else:
+                    self._spawn_hunt_stage()
+            return
         if self.is_open_boss_arena:
             return
         room = self.dungeon.current_room
-        if not room.cleared and not self.enemies and self.boss is None:
+        if not room.cleared and not self.enemies and not self._all_bosses():
             if room.waves:
                 if self.pending_wave_delay <= 0.0:
                     self.pending_wave_delay = 0.65
@@ -3072,7 +3379,7 @@ class GameWorld:
                         self.sound.play("boss_warn", 0.55)
                 return
             room.cleared = True
-            self.aether_earned += int(20 * self.player.gold_mul)
+            self.aether_earned += int(8 * self.player.gold_mul)
             if self.player.room_heal > 0:
                 self.player.hp = min(self.player.max_hp, self.player.hp + self.player.room_heal)
             if room.room_type == "WARP_EXIT" and self.dungeon.orbit < self.dungeon.total_orbits:
@@ -3229,14 +3536,24 @@ class GameWorld:
         else:
             self.run_rank = "C"
 
+        diff = self._diff_spec()
         if self.endless_mode:
-            self.save_data["endless_best_wave"] = max(
-                self.save_data.get("endless_best_wave", 0), self.endless_wave
-            )
+            self.save_data["endless_best_wave"] = max(self.save_data.get("endless_best_wave", 0), self.endless_wave)
+            self.save_data["endless_best_loop"] = max(self.save_data.get("endless_best_loop", 0), self.endless_loop)
+            self.save_data["endless_best_bosses"] = max(self.save_data.get("endless_best_bosses", 0), self.endless_bosses_slain)
+        elif self.sovereign_hunt_mode:
+            if victory:
+                self.save_data["hunt_clears"] = self.save_data.get("hunt_clears", 0) + 1
+                prev_best = float(self.save_data.get("hunt_best_time", 0.0))
+                if prev_best <= 0.0 or self.run_time < prev_best:
+                    self.save_data["hunt_best_time"] = round(self.run_time, 1)
+                self.shards_earned += max(4, int(round(10 * self._shard_multiplier())))
+                self.cores_earned += 2
         elif victory:
-            rank_mul = 1.4 if self.run_rank == "S" else (1.2 if self.run_rank == "A" else 1.0)
+            rank_mul = 1.35 if self.run_rank == "S" else (1.15 if self.run_rank == "A" else 1.0)
             heat_mul = 1.0 + self.ascension_heat * 0.20
-            self.aether_earned += int(self.sector["reward_gold"] * rank_mul * heat_mul)
+            # Economy Rebalance: 0.45x base reward scaled by Difficulty Tier reward multiplier!
+            self.aether_earned += int(self.sector["reward_gold"] * 0.45 * rank_mul * heat_mul * diff["rew_mul"])
             self.cores_earned += self.sector["reward_cores"] + (1 if self.ascension_heat >= 3 else 0)
             cleared = self.save_data.setdefault("cleared_sectors", [])
             if self.sector["id"] not in cleared:
@@ -3257,21 +3574,24 @@ class GameWorld:
 
         self.save_data["aetherium"] = self.save_data.get("aetherium", 0) + self.aether_earned
         self.save_data["starlight_cores"] = self.save_data.get("starlight_cores", 0) + self.cores_earned
+        self.save_data["sovereign_shards"] = self.save_data.get("sovereign_shards", 0) + self.shards_earned
         self.save_data["total_runs"] = self.save_data.get("total_runs", 0) + 1
         self.save_data["best_score"] = max(self.save_data.get("best_score", 0), self.score)
         self.ai_report = self.ai.commit_run()
         hist = self.save_data.setdefault("run_history", [])
         ship_name = SHIPS.get(self.player.ship_id, {}).get("name", self.player.ship_id)
         top_mods = sorted(self.player.upgrades.items(), key=lambda kv: kv[1], reverse=True)[:4]
+        mode_label = "ENDLESS ABYSS" if self.endless_mode else ("SOVEREIGN HUNT" if self.sovereign_hunt_mode else f"{self.sector['name']} ({diff['name']})")
+        orbit_lbl = f"LOOP {self.endless_loop}" if self.endless_mode else (f"HUNT {self.hunt_stage}/10" if self.sovereign_hunt_mode else self.dungeon.orbit_code)
         hist.insert(0, {
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "sector": "ENDLESS RIFT" if self.endless_mode else self.sector["name"],
+            "sector": mode_label,
             "ship": ship_name,
             "victory": bool(victory),
             "rank": self.run_rank,
             "score": int(self.score),
             "kills": int(self.kills),
-            "orbit": f"W{self.endless_wave}" if self.endless_mode else self.dungeon.orbit_code,
+            "orbit": orbit_lbl,
             "run_time": round(self.run_time, 1),
             "boss_time": round(self.boss_kill_time, 1) if victory and self.boss_kill_time > 0 else 0.0,
             "heat": int(self.ascension_heat),
@@ -3297,7 +3617,7 @@ class GameWorld:
             "heat_survivor":    victory and self.ascension_heat >= 3,
             "sector_conqueror": len(cleared) >= 4,
             "grand_orrery":     len(cleared) >= len(SECTORS),
-            "endless_diver":    self.save_data.get("endless_best_wave", 0) >= 10,
+            "endless_diver":    self.save_data.get("endless_best_loop", 0) >= 2,
         }
         for ach in ACHIEVEMENTS:
             aid = ach["id"]
@@ -3318,8 +3638,7 @@ class GameWorld:
 
     def _all_hostiles(self) -> list[Enemy | Boss]:
         out: list[Enemy | Boss] = [e for e in self.enemies if e.alive]
-        if self.boss is not None and self.boss.alive:
-            out.append(self.boss)
+        out.extend(self._all_bosses())
         return out
 
     def get_gravity_wells(self) -> list[tuple[float, float, float, float]]:
@@ -3330,8 +3649,8 @@ class GameWorld:
             for dname in self.dungeon.current_room.doors:
                 px, py = _door_portal_pos(dname)
                 wells.append((px, py, 0.95, 220.0))
-        if self.boss is not None and self.boss.alive:
-            wells.append((self.boss.x, self.boss.y, 1.35 if self.boss.phase >= 2 else 0.95, 340.0))
+        for b in self._all_bosses():
+            wells.append((b.x, b.y, 1.35 if b.phase >= 2 else 0.95, 340.0))
         return wells[:12]
 
     # -----------------------------------------------------------------------
@@ -3433,8 +3752,7 @@ class GameWorld:
                 r.glow_line(ln.x0, ln.y0, ex, ey, 14.0, ln.col, 0.95)
                 r.glow_line(ln.x0, ln.y0, ex, ey, 5.0, config.COL_ENEMY_CORE, 1.0)
 
-        if self.boss is not None and self.boss.alive:
-            b = self.boss
+        for b in self._all_bosses():
             # Sun Dance warning & sweeping HDR lasers!
             if b.sun_dance_warn > 0.0:
                 for k in range(b.sun_dance_rays):
@@ -3459,7 +3777,7 @@ class GameWorld:
                 rad = b.radius * (1.2 + (1.65 - b.phase_trans_timer) * 1.6)
                 r.glow.add_ring(b.x, b.y, rad, 5.0, config.COL_ENEMY_SOLAR, 0.95, 32)
 
-        # 7. Enemies & Boss (with custom silhouettes + multi-strand Medic Repair Beams!)
+        # 7. Enemies & Bosses (with custom silhouettes + multi-strand Medic Repair Beams!)
         kind_map = {
             "chaser": "swarmer", "shooter": "striker", "bulwark": "aegis",
             "orbit": "stalker", "siphon": "suppressor", "charger": "mortar",
@@ -3468,7 +3786,6 @@ class GameWorld:
         for e in self.enemies:
             if e.heal_target_pos is not None:
                 hx, hy = e.heal_target_pos
-                # Multi-strand emerald repair tether + pulsing heal halo on target!
                 r.glow_line(e.x, e.y, hx, hy, 7.2, (0.20, 1.85, 1.15), 0.42)
                 r.glow_line(e.x, e.y, hx, hy, 2.6, (0.75, 2.95, 2.15), 0.96)
                 r.glow.add_ring(hx, hy, 24.0 + 5.0 * math.sin(t * 11.0), 2.6, (0.45, 2.85, 1.75), 0.88, 16)
@@ -3481,24 +3798,25 @@ class GameWorld:
                 hit_flash=e.hit_flash, mutations=v_muts,
                 hp_ratio=e.hp / max(1.0, e.max_hp),
             )
-        if self.boss is not None and self.boss.alive:
-            b_map = {
-                "boss_helios": "helios_warden",
-                "boss_leviathan": "cryo_matriarch",
-                "boss_kronos": "kronos_titan",
-                "boss_seraph": "seraph_sovereign",
-            }
+        b_map = {
+            "boss_helios": "helios_warden",
+            "boss_leviathan": "cryo_matriarch",
+            "boss_kronos": "kronos_titan",
+            "boss_seraph": "seraph_sovereign",
+        }
+        for b in self._all_bosses():
             draw_boss(
-                r, self.boss.x, self.boss.y, self.boss.angle, self.boss.radius,
-                b_map.get(self.boss.boss_id, self.boss.boss_id), self.boss.phase, t,
-                hit_flash=self.boss.hit_flash,
+                r, b.x, b.y, b.angle, b.radius,
+                b_map.get(b.boss_id, b.boss_id), b.phase, t,
+                hit_flash=b.hit_flash,
+                rainbow_phase=b.rainbow_phase,
             )
 
-        # 8. Player Ship
+        # 8. Player Ship (with Under-Hull Tactical Ring & Ghost Phase support)
         draw_player_ship(
             r, p.x, p.y, p.angle, p.ship_id, p.parts, t,
             trail_pts=p.trail, shield_alpha=(0.85 if p.shield > 0 else 0.0), invuln=(p.invuln > 0.0),
-            paint_id=p.paint_id, skin_id=p.skin_id,
+            paint_id=p.paint_id, skin_id=p.skin_id, player_slot=0, ghost_alpha=self.ghost_alpha,
         )
 
         # 9. Bullets (distinct ally streams + Wave 1/5 HDR weapons vs unmistakable enemy projectiles)

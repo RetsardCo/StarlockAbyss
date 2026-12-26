@@ -4,11 +4,25 @@ Built directly on V1's Renderer2D (solid + additive glow + 4-shape GPU SDF parti
 """
 from __future__ import annotations
 
+import colorsys
 import math
 import random
 
 from src import config
 from src.engine.renderer import Renderer2D
+
+
+def _hsv_hdr(h: float, s: float = 0.88, v: float = 1.0, boost: float = 2.85) -> tuple[float, float, float]:
+    rr, gg, bb = colorsys.hsv_to_rgb(h % 1.0, s, v)
+    return (rr * boost, gg * boost, bb * boost)
+
+
+PLAYER_SLOT_COLORS: tuple[tuple[float, float, float], ...] = (
+    (0.35, 2.35, 2.95),  # P1 Cyan
+    (2.90, 2.20, 0.45),  # P2 Gold
+    (0.45, 2.75, 1.75),  # P3 Mint
+    (2.10, 0.75, 2.95),  # P4 Violet
+)
 
 
 def _xf(pts: list[tuple[float, float]], x: float, y: float, angle: float, scale: float = 1.0) -> list[tuple[float, float]]:
@@ -224,6 +238,8 @@ def draw_player_ship(
     scale: float = 1.0,
     paint_id: str = "default",
     skin_id: str = "standard",
+    player_slot: int = 0,
+    ghost_alpha: float = 1.0,
 ) -> None:
     from ..game.data import SHIP_PAINTS
 
@@ -254,6 +270,8 @@ def draw_player_ship(
         "tempest_14":   ((0.08, 0.17, 0.22), (0.42, 2.55, 2.65), (2.45, 2.85, 2.95)),
         "warden_16":    ((0.08, 0.20, 0.18), (0.35, 2.45, 1.85), (2.65, 2.25, 0.65)),
         "hyperion_omega": ((0.26, 0.18, 0.09), (2.90, 1.85, 0.45), (2.95, 2.85, 2.55)),
+        "aegis_prime":  ((0.10, 0.22, 0.24), (0.42, 2.80, 2.25), (2.85, 2.65, 0.95)),
+        "chronos_zero": ((0.16, 0.10, 0.28), (1.95, 0.72, 2.95), (0.62, 2.85, 2.95)),
     }
     hull_col, trim_col, core_col = themes.get(ship_id, themes["vex_09"])
     paint = SHIP_PAINTS.get(paint_id)
@@ -261,9 +279,20 @@ def draw_player_ship(
         hull_col = paint["hull_hdr"]
         trim_col = paint["trim_hdr"]
         core_col = paint["core_hdr"]
-    alpha = 0.50 if (invuln and int(time_sec * 20) % 2 == 0) else 1.0
+    base_alpha = 0.50 if (invuln and int(time_sec * 20) % 2 == 0) else 1.0
+    alpha = base_alpha * max(0.05, min(1.0, ghost_alpha))
     is_wire = (skin_id == "wireframe")
     fill_alpha = 0.22 * alpha if is_wire else alpha
+
+    # PLAYER VS ENEMY VISUAL DISTINCTION: Crisp Under-Hull Tactical Floor Ring + Aim Chevron (P1-P4 Co-Op Ready)
+    slot_col = PLAYER_SLOT_COLORS[player_slot % len(PLAYER_SLOT_COLORS)]
+    ring_r = 28.5 * scale
+    r.glow.add_ring(x, y, ring_r, 1.9 * scale, slot_col, 0.44 * alpha, 24)
+    # Twin subtle tactical arc brackets + forward directional chevron
+    r.glow.add_ring(x, y, (ring_r + 4.5 * scale), 2.2 * scale, slot_col, 0.78 * alpha, 14, angle - 0.55, angle + 0.55)
+    r.glow.add_ring(x, y, (ring_r + 4.5 * scale), 1.6 * scale, slot_col, 0.42 * alpha, 14, angle + math.pi - 0.42, angle + math.pi + 0.42)
+    chev = _xf([(39.0, 0.0), (32.5, 5.2), (34.5, 0.0), (32.5, -5.2)], x, y, angle, scale)
+    r.glow.add_poly_fill(chev, slot_col, 0.90 * alpha)
 
     # Flowing plasma ribbon trail with white-hot core
     if trail_pts and len(trail_pts) >= 2:
@@ -411,6 +440,18 @@ def draw_player_ship(
         ha = time_sec * 2.8
         r.glow.add_ring(x, y, 25.0 * scale, 2.4 * scale, trim_col, 0.92 * alpha, 24, ha, ha + 2.2)
         r.glow.add_ring(x, y, 25.0 * scale, 2.4 * scale, core_col, 0.92 * alpha, 24, ha + math.pi, ha + math.pi + 2.2)
+    elif ship_id == "aegis_prime":
+        hull = _xf([(24, 9), (16, 20), (-12, 23), (-21, 13), (-18, 0), (-21, -13), (-12, -23), (16, -20), (24, -9)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.8 * scale, trim_col, alpha)
+        r.glow.add_ring(x, y, 26.5 * scale, 3.0 * scale, core_col, 0.92 * alpha, 6, time_sec * 1.4, time_sec * 1.4 + math.tau)
+    elif ship_id == "chronos_zero":
+        hull = _xf([(30, 0), (12, 7), (4, 22), (-12, 16), (-18, 0), (-12, -16), (4, -22), (12, -7)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.5 * scale, trim_col, alpha)
+        ca = time_sec * 3.1
+        r.glow.add_ring(x, y, 23.0 * scale, 2.2 * scale, core_col, 0.92 * alpha, 12, ca, ca + 2.6)
+        r.glow.add_ring(x, y, 23.0 * scale, 2.2 * scale, trim_col, 0.92 * alpha, 12, ca + math.pi, ca + math.pi + 2.6)
     elif ship_id in ("glint_01", "prism_11"):
         hull = _xf([(28, 0), (10, 7), (-14, 17), (-10, 0), (-14, -17), (10, -7)], x, y, angle, scale)
         r.solid.add_poly_fill(hull, hull_col, fill_alpha)
@@ -474,7 +515,7 @@ def draw_enemy(
 ) -> None:
     white = (2.8, 2.8, 2.8)
     s = radius / 20.0
-    dark = (0.12, 0.06, 0.11)
+    dark = (0.06, 0.03, 0.07)
     pal = {
         "swarmer": (2.35, 0.35, 0.42), "striker": (2.45, 0.55, 0.22),
         "sniper": (2.55, 0.20, 0.72), "carrier": (2.15, 0.35, 0.95),
@@ -624,12 +665,23 @@ def draw_enemy(
 def draw_boss(
     r: Renderer2D, x: float, y: float, angle: float, radius: float,
     boss_id: str, phase: int, time_sec: float, hit_flash: float = 0.0, counter_stance: str = "",
+    rainbow_phase: bool = False,
 ) -> None:
     white = (2.95, 2.95, 2.95)
-    dark = (0.10, 0.07, 0.14)
-    seam = (0.04, 0.02, 0.08)
+    dark = (0.07, 0.04, 0.10)
+    seam = (0.03, 0.02, 0.06)
+    rb1 = _hsv_hdr(time_sec * 0.45, 0.90, 1.0, 2.90)
+    rb2 = _hsv_hdr(time_sec * 0.45 + 0.33, 0.90, 1.0, 2.90)
+    rb3 = _hsv_hdr(time_sec * 0.45 + 0.66, 0.90, 1.0, 2.90)
+    if rainbow_phase:
+        # Prismatic Rainbow Final Phase Overdrive Aura!
+        r.glow.add_ring(x, y, radius * (1.38 + 0.08 * math.sin(time_sec * 7.0)), 4.6, rb1, 0.92, 28)
+        r.glow.add_ring(x, y, radius * 1.20, 3.4, rb2, 0.88, 24, time_sec * 2.1, time_sec * 2.1 + 4.4)
+        r.glow.add_ring(x, y, radius * 1.06, 3.0, rb3, 0.85, 20, -time_sec * 2.8, -time_sec * 2.8 + 4.2)
+    elif phase >= 2:
+        r.glow.add_ring(x, y, radius * (1.26 + 0.05 * math.sin(time_sec * 6.0)), 3.2, (2.85, 0.35, 1.45), 0.72, 24)
     if boss_id == "helios_warden":
-        accent = white if hit_flash > 0 else ((2.65, 0.82, 0.22) if phase == 1 else (2.80, 0.28, 0.35))
+        accent = white if hit_flash > 0 else (rb1 if rainbow_phase else ((2.65, 0.82, 0.22) if phase == 1 else (2.80, 0.28, 0.35)))
         plate_col = (0.28, 0.12, 0.14) if phase == 1 else (0.34, 0.08, 0.16)
         pts = [(x + math.cos(time_sec * 0.55 + i * math.tau / 16) * radius * (1.12 if i % 2 == 0 else 0.78),
                 y + math.sin(time_sec * 0.55 + i * math.tau / 16) * radius * (1.12 if i % 2 == 0 else 0.78)) for i in range(16)]
@@ -645,7 +697,7 @@ def draw_boss(
         r.glow.add_circle_fill(x, y, radius * 0.28, config.COL_ENEMY_CORE, 0.98, 16)
         r.glow.add_circle_fill(x, y, radius * 0.14, white, 0.98, 12)
     elif boss_id == "cryo_matriarch":
-        accent = white if hit_flash > 0 else ((0.55, 1.95, 2.65) if phase == 1 else (2.45, 0.35, 1.45))
+        accent = white if hit_flash > 0 else (rb1 if rainbow_phase else ((0.55, 1.95, 2.65) if phase == 1 else (2.45, 0.35, 1.45)))
         plate_col = (0.12, 0.22, 0.32) if phase == 1 else (0.26, 0.10, 0.28)
         for k in range(6):
             pa = time_sec * 0.45 + k * math.tau / 6
@@ -657,7 +709,7 @@ def draw_boss(
         r.glow.add_circle_fill(x, y, radius * 0.26, config.COL_ENEMY_CORE, 1.0, 14)
         r.glow.add_circle_fill(x, y, radius * 0.13, white, 1.0, 10)
     elif boss_id == "kronos_titan":
-        accent = white if hit_flash > 0 else ((2.65, 2.05, 0.42) if phase == 1 else (2.75, 0.65, 0.25))
+        accent = white if hit_flash > 0 else (rb1 if rainbow_phase else ((2.65, 2.05, 0.42) if phase == 1 else (2.75, 0.65, 0.25)))
         r.solid.add_circle_fill(x, y, radius * 0.86, dark, 0.97, 24)
         for k in range(6):
             pa = time_sec * 0.35 + k * (math.tau / 6)
@@ -676,7 +728,7 @@ def draw_boss(
         r.glow.add_line(x, y, x + math.cos(h2) * radius * 0.62, y + math.sin(h2) * radius * 0.62, 3.2, config.COL_ENEMY_CORE, 1.0)
         r.glow.add_circle_fill(x, y, radius * 0.14, white, 1.0, 10)
     elif boss_id == "seraph_sovereign":
-        accent = white if hit_flash > 0 else ((0.72, 2.45, 2.75) if phase == 1 else (2.65, 0.45, 2.45))
+        accent = white if hit_flash > 0 else (rb1 if rainbow_phase else ((0.72, 2.45, 2.75) if phase == 1 else (2.65, 0.45, 2.45)))
         plate_col = (0.14, 0.22, 0.30) if phase == 1 else (0.28, 0.10, 0.28)
         for k in range(6):
             wa = angle + (k - 2.5) * 0.52 + math.sin(time_sec * 4.5 + k) * 0.08
@@ -688,7 +740,7 @@ def draw_boss(
         r.glow.add_circle_fill(x, y, radius * 0.24, config.COL_ENEMY_CORE, 1.0, 14)
         r.glow.add_circle_fill(x, y, radius * 0.12, white, 1.0, 10)
     else:
-        accent = white if hit_flash > 0 else ((2.45, 1.85, 0.45) if phase == 1 else (2.75, 0.25, 0.68))
+        accent = white if hit_flash > 0 else (rb1 if rainbow_phase else ((2.45, 1.85, 0.45) if phase == 1 else (2.75, 0.25, 0.68)))
         r.solid.add_circle_fill(x, y, radius * 0.85, dark, 0.97, 24)
         for k in range(8):
             pa = time_sec * 0.4 + k * (math.tau / 8)
