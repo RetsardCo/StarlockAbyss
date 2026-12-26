@@ -8,6 +8,10 @@ Tracks:
 from __future__ import annotations
 
 import math
+import random
+import re
+from pathlib import Path
+
 import numpy as np
 import pygame
 
@@ -40,8 +44,19 @@ class SoundEngine:
         self.sounds: dict[str, pygame.mixer.Sound] = {}
         self.shard_notes: list[pygame.mixer.Sound] = []
         self.bgm_tracks: dict[str, pygame.mixer.Sound] = {}
+        self.bgm_playlists: dict[str, list[Path]] = {}
+        self.bgm_shuffle_bags: dict[str, list[Path]] = {}
+        self.bgm_last_file: dict[str, Path] = {}
         self.current_bgm: str = ""
+        self.current_bgm_file: Path | None = None
         self.music_channel: pygame.mixer.Channel | None = None
+        self._using_stream: bool = False
+        # Non-blocking smooth BGM transition state machine (combat -> boss -> hub -> pvp)
+        self._bgm_fade_state: str = "idle"  # 'idle' | 'fading_out' | 'fading_in'
+        self._bgm_fade_t: float = 0.0
+        self._bgm_fade_dur: float = 0.45
+        self._bgm_fade_level: float = 1.0
+        self._pending_bgm: str | None = None
 
         try:
             if not pygame.mixer.get_init():
@@ -97,27 +112,29 @@ class SoundEngine:
         self.bgm_tracks["combat"] = self._make_combat_bgm()
         self.bgm_tracks["boss"] = self._make_boss_bgm()
 
-        # 7. Auto-override with real Foley / Google Flow Music audio files placed in assets/sfx/ and assets/bgm/
+        # 7. Auto-discover custom Foley SFX (assets/sfx/) and numbered BGM playlists (assets/bgm/)
         self._load_custom_audio()
 
     def _load_custom_audio(self) -> None:
-        from pathlib import Path
         root = Path(__file__).resolve().parent.parent.parent / "assets"
         sfx_dir = root / "sfx"
         bgm_dir = root / "bgm"
         sfx_dir.mkdir(parents=True, exist_ok=True)
         bgm_dir.mkdir(parents=True, exist_ok=True)
         for ext in ("*.wav", "*.ogg", "*.mp3"):
-            for fp in sfx_dir.glob(ext):
+            for fp in sorted(sfx_dir.glob(ext)):
                 try:
                     self.sounds[fp.stem.lower()] = pygame.mixer.Sound(str(fp))
                 except Exception:
                     pass
-            for fp in bgm_dir.glob(ext):
-                try:
-                    self.bgm_tracks[fp.stem.lower()] = pygame.mixer.Sound(str(fp))
-                except Exception:
-                    pass
+            for fp in sorted(bgm_dir.glob(ext)):
+                stem = fp.stem.lower()
+                # Group numbered tracks (e.g. combat_1, combat_2, combat_3 -> 'combat'; hub_1..3 -> 'hub')
+                group = re.sub(r"[_\-\s]*\d+$", "", stem) or stem
+                self.bgm_playlists.setdefault(group, []).append(fp)
+        # Also keep procedural 'pvp' fallback pointing to boss/combat if pvp.wav is absent
+        if "pvp" not in self.bgm_tracks and "boss" in self.bgm_tracks:
+            self.bgm_tracks["pvp"] = self.bgm_tracks["boss"]
 
     # -----------------------------------------------------------------------
     # SFX SYNTHESIS
@@ -394,20 +411,127 @@ class SoundEngine:
     def start_music(self, track: str = "combat") -> None:
         self.set_bgm(track)
 
-    def set_bgm(self, track: str) -> None:
-        if not self.enabled or track not in self.bgm_tracks:
-            return
-        if self.current_bgm == track and self.music_channel is not None and self.music_channel.get_busy():
-            return
-        if self.music_channel is not None:
-            self.music_channel.fadeout(260)
+    def _pick_next_bgm_file(self, track: str) -> Path | None:
+        files = self.bgm_playlists.get(track)
+        if not files:
+            return None
+        if len(files) == 1:
+            return files[0]
+        bag = self.bgm_shuffle_bags.get(track)
+        if not bag:
+            bag = list(files)
+            random.shuffle(bag)
+            last = self.bgm_last_file.get(track)
+            if last is not None and len(bag) > 1 and bag[0] == last:
+                bag.append(bag.pop(0))
+            self.bgm_shuffle_bags[track] = bag
+        chosen = bag.pop(0)
+        self.bgm_last_file[track] = chosen
+        return chosen
+
+    def _start_track_now(self, track: str, fade_in_sec: float = 0.60) -> None:
         self.current_bgm = track
-        self.music_channel = self.bgm_tracks[track].play(loops=-1, fade_ms=320)
-        self._apply_music_vol()
+        fp = self._pick_next_bgm_file(track)
+        if fp is not None:
+            if self.music_channel is not None:
+                self.music_channel.stop()
+                self.music_channel = None
+            try:
+                pygame.mixer.music.load(str(fp))
+                # Loop single-track playlists (boss, pvp); play once for multi-track shuffle playlists (hub_1..3, combat_1..3)
+                loops = -1 if len(self.bgm_playlists.get(track, [])) <= 1 else 0
+                pygame.mixer.music.set_volume(0.0)
+                pygame.mixer.music.play(loops=loops)
+                self._using_stream = True
+                self.current_bgm_file = fp
+                self._bgm_fade_state = "fading_in"
+                self._bgm_fade_t = 0.0
+                self._bgm_fade_dur = max(0.15, fade_in_sec)
+                self._bgm_fade_level = 0.0
+                return
+            except Exception:
+                self._using_stream = False
+                self.current_bgm_file = None
+        # Procedural fallback when no custom file exists for this category
+        try:
+            pygame.mixer.music.stop()
+        except Exception:
+            pass
+        self._using_stream = False
+        self.current_bgm_file = None
+        snd = self.bgm_tracks.get(track) or self.bgm_tracks.get("combat")
+        if snd is not None:
+            if self.music_channel is not None:
+                self.music_channel.stop()
+            self.music_channel = snd.play(loops=-1)
+            self._bgm_fade_state = "fading_in"
+            self._bgm_fade_t = 0.0
+            self._bgm_fade_dur = max(0.15, fade_in_sec)
+            self._bgm_fade_level = 0.0
+            self._apply_music_vol()
+
+    def set_bgm(self, track: str, transition_sec: float = 0.45) -> None:
+        if not self.enabled:
+            return
+        if track not in self.bgm_playlists and track not in self.bgm_tracks:
+            return
+        # Already playing or transitioning into this track
+        if self._pending_bgm == track:
+            return
+        is_playing = (pygame.mixer.music.get_busy() if self._using_stream else (self.music_channel is not None and self.music_channel.get_busy()))
+        if self.current_bgm == track and self._pending_bgm is None and is_playing:
+            return
+        if not is_playing or not self.current_bgm:
+            self._pending_bgm = None
+            self._start_track_now(track, fade_in_sec=0.55)
+            return
+        # Smooth non-blocking fade-out of current track -> fade-in of target track
+        self._pending_bgm = track
+        self._bgm_fade_state = "fading_out"
+        self._bgm_fade_t = 0.0
+        self._bgm_fade_dur = max(0.15, transition_sec)
+
+    def update(self, dt: float) -> None:
+        """Advance smooth BGM fade transitions and auto-shuffle next numbered track when current track ends.""" 
+        if not self.enabled:
+            return
+        dt = max(0.0, min(0.10, float(dt)))
+        if self._bgm_fade_state == "fading_out":
+            self._bgm_fade_t += dt
+            frac = min(1.0, self._bgm_fade_t / max(0.05, self._bgm_fade_dur))
+            self._bgm_fade_level = max(0.0, 1.0 - frac)
+            self._apply_music_vol()
+            if frac >= 1.0:
+                nxt = self._pending_bgm
+                self._pending_bgm = None
+                if nxt:
+                    self._start_track_now(nxt, fade_in_sec=0.60)
+                else:
+                    self._bgm_fade_state = "idle"
+        elif self._bgm_fade_state == "fading_in":
+            self._bgm_fade_t += dt
+            frac = min(1.0, self._bgm_fade_t / max(0.05, self._bgm_fade_dur))
+            self._bgm_fade_level = frac
+            self._apply_music_vol()
+            if frac >= 1.0:
+                self._bgm_fade_state = "idle"
+                self._bgm_fade_level = 1.0
+                self._apply_music_vol()
+        else:
+            # Auto-shuffle to the next numbered track smoothly when the current track finishes
+            if self._using_stream and self.current_bgm and len(self.bgm_playlists.get(self.current_bgm, [])) > 1:
+                if not pygame.mixer.music.get_busy():
+                    self._start_track_now(self.current_bgm, fade_in_sec=0.65)
 
     def _apply_music_vol(self) -> None:
-        if self.music_channel is not None:
-            self.music_channel.set_volume(self.music_volume * self.master_volume)
+        vol = max(0.0, min(1.0, self.music_volume * self.master_volume * self._bgm_fade_level))
+        if self._using_stream:
+            try:
+                pygame.mixer.music.set_volume(vol)
+            except Exception:
+                pass
+        elif self.music_channel is not None:
+            self.music_channel.set_volume(vol)
 
     def set_volumes(self, sfx_vol: float, music_vol: float, master_vol: float | None = None) -> None:
         self.sfx_volume = max(0.0, min(1.0, sfx_vol))

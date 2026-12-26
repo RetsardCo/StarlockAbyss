@@ -133,15 +133,23 @@ Fourteen distinct hostile archetypes (Swarmer, Striker, Sniper, Carrier, Aegis, 
 ## 9. Technical Architecture, Art & Audio Pipeline
 - **Rendering Engine:** Custom ModernGL 3.3 Core 2D HDR pipeline (`GLPipeline` + `Renderer2D`) with multi-pass Gaussian bloom, additive neon glow buffers, dynamic shockwaves, and procedural starfields.
 - **UI Architecture:** Curved Endless Space 2–inspired Orbital Arc Main Menu over live attract combat; icon-first modal panels with hover SFX and click ripple VFX.
-- **Audio Pipeline:** Procedural NumPy/Pygame synth engine (`SoundEngine`) with automatic custom asset override loader (`assets/sfx/` and `assets/bgm/` for real Foley & Google Flow Music `.wav`/`.ogg`/`.mp3` tracks).
+- **Audio Pipeline:** Procedural NumPy/Pygame synth SFX engine (`SoundEngine`) paired with a non-blocking streaming BGM engine (`pygame.mixer.music`) that auto-discovers numbered playlists (`hub_1..3`, `combat_1..3`, `boss`, `pvp`), shuffles without back-to-back repeats, and smoothly fades across state transitions (`Hub <-> Combat <-> Boss <-> PVP`).
 - **Networking:** Lightweight UDP state-sync (`LocalCoopSession` and `PvpNetSession`) for zero-cost LAN/Hotspot play.
 
-## 10. Production Schedule & Milestones (Sep – Dec 2026)
+## 10. Hollow Sovereign Exo-Rig (Endgame Dry Dock)
+- **Planet 10 Unlock & Drop Gate:** The **EXO-RIG BAY** in Anchorage Hub remains locked until **Planet 10 (`SECTOR X — OBSIDIAN MAW`, sector index `9`)** is cleared. Bosses drop **zero** Exo-Rig parts before Planet 10 is cleared.
+- **10-Part Blueprint Assembly (LDoE-Style):** Once unlocked, Final Bosses across Campaign, Sovereign Hunt, and Endless Abyss drop parts scaling with difficulty (`EASY` < `MEDIUM` < `HARD` < `DEMONIC`) plus soft/hard pity on the two `1/1` Mythic parts:
+  - `30/30` Alloy Bolts, `10/10` Gyro Bearings, `20/20` Reactor Pistons, `10/10` Aether Wiring, `2/2` Vector Thrusters, `20/20` Void Seals, `30/30` Titanium Scrap, `1/1` Neural Core, `1/1` Sovereign Cell, and `4/4` Module Pods -> glowing gold **FINALIZE EXO-RIG**.
+- **Hollow Visuals & Identical Hitbox:** Attaches to any owned ship as a translucent neon-vector outer frame and wing pylons while preserving P1–P4 brackets and keeping **`player.radius` 100% unchanged**.
+- **Modular Loadout & Sovereign Boss Skill Chips:** Customizable across **Frame Core** (`Hollow Aegis`, `Hollow Striker`, `Hollow Phantom`), **Wing Ordnance** (`Arc Pylons`, `Nova Rails`, `Aegis Vanes`), **Thruster Pack** (`Ion Halo`, `Blink Jets`, `Vector Boost`), and **1 Boss-Dropped Sovereign Skill Chip** (`Helios Corona`, `Cryo Maelstrom`, `Kronos Rail-Lance`, `Seraph Aegis Pulse`, `Archivist Singularity`).
+- **Temporary Combat Shatter & Automatic Base Repair:** Absorbs incoming hits via its own **Structural Integrity** bar before ship HP. Reaching `0` triggers **EXO-RIG SHATTER** (temporarily destroyed for the rest of the run, stripping bonus stats and boss skill); returning to Anchorage Hub automatically repairs it to **100%**.
+
+## 11. Production Schedule & Milestones (Sep – Dec 2026)
 | Milestone | Target Window | Status | Key Deliverables |
 | --- | --- | --- | --- |
 | M1 — Pre-Production & Engine Core | Sep 1 – Sep 20, 2026 | Completed | ModernGL 3.3 Core HDR pipeline, 60fps twin-stick physics, procedural audio synthesizer. |
 | M2 — Vertical Slice & Bosses | Sep 21 – Oct 15, 2026 | Completed | First 4 Sectors, 5 Sovereign Bosses with 3-bar rainbow phase transitions, tactical module draft. |
 | M3 — Meta-Progression & Hub | Oct 16 – Nov 10, 2026 | Completed | Anchorage Hub, Foundry skins/paints/parts, Constellation Skill Tree, Relics, 12h Gacha banners. |
 | M4 — Multiplayer & Competitive PVP | Nov 11 – Dec 10, 2026 | Completed | 2-4P LAN Co-Op, Endless Abyss infinite loops, 1v1/2v2/3v3 PVP Arena, L4D2 & PVP scorecards. |
-| M5 — Polish, VFX & GDD Lock | Dec 11 – Dec 27, 2026 | Completed | Orbital Arc Main Menu, Firing Range & NPCs, Refit/Skill/Warp cinematics, full QA & GDD v2.6. |
-| M6 — Live-Ops & Endgame Expansion | Jan 2027 (Planned) | Planned | Breakable Sovereign-X Exo-Rig Dry Dock, Google Flow Music studio OST pack, online relay matchmaking. |
+| M5 — Polish, VFX & GDD Lock | Dec 11 – Dec 27, 2026 | Completed | Orbital Arc Main Menu, Firing Range & NPCs, Refit/Skill/Warp cinematics, Hollow Sovereign Exo-Rig, Dynamic Shuffled BGM, full QA & GDD v2.7. |
+| M6 — Live-Ops & Online Relay | Jan 2027 (Planned) | Planned | Online relay matchmaking (Supabase + EOS P2P / WebRTC), Android port optimization, seasonal events. |

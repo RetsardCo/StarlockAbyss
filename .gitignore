@@ -13,3 +13,6 @@ save_data.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Large local uncompressed BGM WAV files (streamed locally from assets/bgm/)
+assets/bgm/*.wav

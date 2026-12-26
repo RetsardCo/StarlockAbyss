@@ -335,6 +335,7 @@ class StarlockAbyssApp:
             self.settings_open = False
             self.editing_pvp_ip = False
             self.pvp_world.start_match(self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
+            self.sound.set_bgm("pvp")
             sub = f"{self.pvp_cfg.team_size}V{self.pvp_cfg.team_size}  |  BO{self.pvp_cfg.max_rounds}  |  {'LAN DUEL' if self.pvp_cfg.mode != 'BOT' else 'VS ACE BOT'}"
             self.hud.start_warp_drop_cinematic("PVP ARENA  //  ROUND 1", sub, config.UI_CYAN, self.save_data, squad_count=2, is_pvp=True)
             self.sound.play("warp_drop", 0.95)
@@ -742,6 +743,7 @@ class StarlockAbyssApp:
                         self.hud.relic_scroll = max(0, self.hud.relic_scroll - event.y)
 
         # Update simulation & camera (paused when Settings overlay is open!)
+        self.sound.update(dt)
         sim_dt = 0.0 if self.settings_open else self.cam.step_time(dt)
         if self.state == "TITLE":
             self.world.update(sim_dt, 0.0, 0.0, (0.0, 0.0), False, False, False)
