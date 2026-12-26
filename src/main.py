@@ -1,0 +1,461 @@
+"""SABLE ORRERY V2 — Main Application Loop (pygame-ce + ModernGL 3.3 Core)."""
+from __future__ import annotations
+
+import pygame
+
+from src import config
+from src.engine.audio import SoundEngine
+from src.engine.camera import Camera
+from src.engine.gl_context import GLPipeline
+from src.engine.renderer import Renderer2D
+from src.game.data import RELICS, SHIPS, SKILL_TREE, part_upgrade_cost, roll_gacha_ship
+from src.game.hub import AnchorageHub
+from src.game.hud import HUD
+from src.game.world import GameWorld
+
+
+def _create_gl_window(width: int, height: int, fullscreen: bool = False) -> pygame.Surface:
+    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
+    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
+    pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
+    pygame.display.gl_set_attribute(pygame.GL_DOUBLEBUFFER, 1)
+    flags = pygame.OPENGL | pygame.DOUBLEBUF | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
+    surf = pygame.display.set_mode((width, height), flags)
+    pygame.display.set_caption(f"{config.TITLE} — {config.SUBTITLE}")
+    return surf
+
+
+class SableOrreryApp:
+    def __init__(self) -> None:
+        pygame.init()
+        self.save_data = config.load_save_data()
+        self.width = config.DEFAULT_WIDTH
+        self.height = config.DEFAULT_HEIGHT
+        self.fullscreen = False
+        _create_gl_window(self.width, self.height, self.fullscreen)
+
+        self.gl = GLPipeline(self.width, self.height)
+        s = self.save_data.get("settings", {})
+        self.gl.bloom_strength = float(s.get("bloom_strength", 0.85 if s.get("bloom", True) else 0.0))
+        self.renderer = Renderer2D(self.gl)
+        self.cam = Camera(self.width, self.height)
+        self.cam.shake_enabled = s.get("screen_shake", True)
+        self.sound = SoundEngine(
+            sfx_volume=s.get("sfx_volume", 0.78),
+            music_volume=s.get("music_volume", 0.55),
+            master_volume=s.get("master_volume", 0.85),
+        )
+        self.sound.set_bgm("combat")
+
+        self.hud = HUD(self.width, self.height)
+        self.hub = AnchorageHub(self.save_data)
+        self.world = GameWorld(self.save_data, self.sound, self.cam, self.renderer)
+
+        self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT
+        self.active_modal: str | None = None
+        self.settings_open: bool = False
+        self.active_slider: str | None = None
+        self.drag_moved: bool = False
+        self.running = True
+        self.clock = pygame.time.Clock()
+        self.time_sec = 0.0
+
+    def _apply_settings(self) -> None:
+        s = self.save_data.setdefault("settings", {})
+        self.gl.bloom_strength = float(s.get("bloom_strength", 0.85 if s.get("bloom", True) else 0.0))
+        self.cam.shake_enabled = s.get("screen_shake", True)
+        self.sound.set_volumes(
+            s.get("sfx_volume", 0.78),
+            s.get("music_volume", 0.55),
+            s.get("master_volume", 0.85),
+        )
+        config.write_save_data(self.save_data)
+
+    def _handle_action(self, action: str, payload: object) -> None:
+        self.sound.play("ui_click", 0.85)
+        if action == "quit":
+            self.running = False
+        elif action == "open_settings":
+            self.settings_open = True
+        elif action == "close_settings":
+            self.settings_open = False
+        elif action == "toggle_bloom":
+            s = self.save_data.setdefault("settings", {})
+            cur = float(s.get("bloom_strength", 0.85))
+            s["bloom_strength"] = 0.0 if cur > 0.05 else 0.85
+            self._apply_settings()
+        elif action == "toggle_shake":
+            s = self.save_data.setdefault("settings", {})
+            s["screen_shake"] = not s.get("screen_shake", True)
+            self._apply_settings()
+        elif action == "toggle_autofire":
+            s = self.save_data.setdefault("settings", {})
+            s["auto_fire"] = not s.get("auto_fire", False)
+            self._apply_settings()
+        elif action == "toggle_fullscreen":
+            self._toggle_fullscreen()
+        elif action == "enter_hub" or action == "return_hub":
+            self.state = "HUB"
+            self.active_modal = None
+            self.settings_open = False
+            self.hud.gacha_anim_active = False
+            self.hub.sync_player_from_save()
+            self.hub.reset_position()
+            self.cam.x, self.cam.y = 0.0, 0.0
+            self.renderer.particles.clear()
+            self.sound.set_bgm("hub")
+        elif action == "to_title":
+            self.state = "TITLE"
+            self.active_modal = None
+            self.settings_open = False
+            self.hud.gacha_anim_active = False
+            self.world.start_attract_mode()
+            self.sound.set_bgm("combat")
+        elif action == "quick_launch":
+            self.state = "COMBAT"
+            self.active_modal = None
+            self.settings_open = False
+            self.world.start_run(0, ascension_heat=self.hud.ascension_heat)
+        elif action == "launch_sector" or action == "retry_sector":
+            self.state = "COMBAT"
+            self.active_modal = None
+            self.settings_open = False
+            self.world.start_run(int(payload), ascension_heat=self.hud.ascension_heat)
+        elif action == "launch_daily":
+            self.state = "COMBAT"
+            self.active_modal = None
+            self.settings_open = False
+            self.world.start_daily(ascension_heat=max(1, self.hud.ascension_heat))
+        elif action == "launch_endless":
+            self.state = "COMBAT"
+            self.active_modal = None
+            self.settings_open = False
+            self.world.start_endless(ascension_heat=self.hud.ascension_heat)
+        elif action == "ascension_heat_delta":
+            self.hud.ascension_heat = max(0, min(5, self.hud.ascension_heat + int(payload)))
+        elif action == "warp_page":
+            self.hud.warp_page = int(payload)
+        elif action == "warp_select_sector":
+            self.hud.warp_selected_sector = int(payload)
+        elif action == "codex_tab":
+            self.hud.codex_tab = str(payload)
+        elif action == "codex_evo_page":
+            self.hud.codex_evo_page = int(payload)
+        elif action == "codex_select_enemy":
+            self.hud.codex_selected_enemy = str(payload)
+        elif action == "codex_select_boss":
+            self.hud.codex_selected_boss = str(payload)
+        elif action == "close_modal":
+            self.state = "HUB"
+            self.active_modal = None
+            self.hud.gacha_anim_active = False
+            self.hud.skill_dragging = False
+            self.hub.sync_player_from_save()
+        elif action == "gacha_pull":
+            count = int(payload)
+            if self.save_data.get("starlight_cores", 0) >= count:
+                self.save_data["starlight_cores"] -= count
+                results: list[tuple[str, bool, str]] = []
+                for _ in range(count):
+                    results.append(roll_gacha_ship(self.save_data))
+                last_sid, last_new, _ = results[-1]
+                tag = "NEW!" if last_new else "STAR UP!"
+                self.hud.last_gacha_result = f"{SHIPS[last_sid]['short']} ({tag})"
+                self.hud.start_gacha_anim(results)
+                self.sound.play("gacha_spin", 0.9)
+                if any(r[2] == "SSR" for r in results):
+                    self.sound.play("gacha_ssr", 0.95)
+                config.write_save_data(self.save_data)
+        elif action == "gacha_skip":
+            self.hud.gacha_anim_time = 3.8
+        elif action == "gacha_close":
+            self.hud.gacha_anim_active = False
+        elif action == "select_ship":
+            sid = str(payload)
+            if sid in self.save_data.get("owned_ships", {}):
+                self.save_data["selected_ship"] = sid
+                self.hub.sync_player_from_save()
+                config.write_save_data(self.save_data)
+        elif action == "upgrade_part":
+            pid = str(payload)
+            sid = self.save_data.get("selected_ship", "vex_09")
+            parts = self.save_data["owned_ships"][sid]["parts"]
+            lv = parts.get(pid, 1)
+            cost = part_upgrade_cost(pid, lv)
+            if lv < 5 and self.save_data.get("aetherium", 0) >= cost:
+                self.save_data["aetherium"] -= cost
+                parts[pid] = lv + 1
+                self.hub.sync_player_from_save()
+                self.sound.play("level_up", 0.8)
+                config.write_save_data(self.save_data)
+        elif action == "buy_skill":
+            nid = str(payload)
+            node = SKILL_TREE.get(nid)
+            unlocked = self.save_data.setdefault("skill_nodes", ["root_core"])
+            if node and nid not in unlocked and all(r in unlocked for r in node["req"]):
+                if self.save_data.get("aetherium", 0) >= node["cost"]:
+                    self.save_data["aetherium"] -= node["cost"]
+                    unlocked.append(nid)
+                    self.hub.sync_player_from_save()
+                    self.sound.play("level_up", 0.85)
+                    config.write_save_data(self.save_data)
+        elif action == "skill_recenter":
+            self.hud.skill_pan_x = 0.0
+            self.hud.skill_pan_y = 0.0
+            self.hud.skill_zoom = 0.72
+        elif action == "relic_tab":
+            self.hud.relic_tab = str(payload)
+            self.hud.relic_scroll = 0
+        elif action == "relic_page":
+            self.hud.relic_scroll = max(0, int(payload))
+        elif action == "buy_relic":
+            rid = str(payload)
+            rel = RELICS.get(rid)
+            if rel and self.save_data.get("aetherium", 0) >= rel["cost"]:
+                self.save_data["aetherium"] -= rel["cost"]
+                self.save_data.setdefault("owned_relics", []).append(rid)
+                self.save_data.setdefault("equipped_relics", {})[rel["slot"]] = rid
+                self.hub.sync_player_from_save()
+                self.sound.play("level_up", 0.85)
+                config.write_save_data(self.save_data)
+        elif action == "equip_relic":
+            rid = str(payload)
+            rel = RELICS.get(rid)
+            if rel and rid in self.save_data.get("owned_relics", []):
+                self.save_data.setdefault("equipped_relics", {})[rel["slot"]] = rid
+                self.hub.sync_player_from_save()
+                config.write_save_data(self.save_data)
+        elif action == "pick_draft":
+            self.world.apply_draft_choice(int(payload))
+        elif action == "reroll_draft":
+            self.world.reroll_draft()
+        elif action == "banish_draft":
+            self.world.banish_draft_card(int(payload))
+        elif action == "anomaly_choose":
+            self.world.resolve_anomaly(int(payload))
+        elif action == "pick_mutator":
+            self.world.apply_hull_mutator(str(payload))
+
+    def _toggle_fullscreen(self) -> None:
+        self.fullscreen = not self.fullscreen
+        if self.fullscreen:
+            info = pygame.display.Info()
+            self.width, self.height = info.current_w, info.current_h
+        else:
+            self.width, self.height = config.DEFAULT_WIDTH, config.DEFAULT_HEIGHT
+        _create_gl_window(self.width, self.height, self.fullscreen)
+        self.gl.resize(self.width, self.height)
+        self.cam.resize(self.width, self.height)
+        self.hud.resize(self.width, self.height)
+
+    def step_frame(self, dt: float) -> None:
+        self.time_sec += dt
+        self.hud.step_animations(dt)
+        mouse_pos = pygame.mouse.get_pos()
+        mouse_world = self.cam.screen_to_world(mouse_pos[0], mouse_pos[1])
+        keys = pygame.key.get_pressed()
+
+        # STRICT +Y UP WASD MOVEMENT (W = +Y UP, S = -Y DOWN, A = -X LEFT, D = +X RIGHT)
+        move_x = (1.0 if (keys[pygame.K_d] or keys[pygame.K_RIGHT]) else 0.0) - (1.0 if (keys[pygame.K_a] or keys[pygame.K_LEFT]) else 0.0)
+        move_y = (1.0 if (keys[pygame.K_w] or keys[pygame.K_UP]) else 0.0) - (1.0 if (keys[pygame.K_s] or keys[pygame.K_DOWN]) else 0.0)
+
+        dash_pressed = False
+        ult_pressed = False
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self.running = False
+            elif event.type == pygame.VIDEORESIZE:
+                self.width, self.height = max(640, event.w), max(480, event.h)
+                self.gl.resize(self.width, self.height)
+                self.cam.resize(self.width, self.height)
+                self.hud.resize(self.width, self.height)
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_F11:
+                    self._toggle_fullscreen()
+                elif event.key == pygame.K_ESCAPE:
+                    if self.hud.gacha_anim_active:
+                        self.hud.gacha_anim_active = False
+                    elif self.settings_open:
+                        self.settings_open = False
+                    elif self.state == "MODAL":
+                        self._handle_action("close_modal", None)
+                    elif self.state in ("COMBAT", "HUB"):
+                        # ESC opens Settings / Pause menu instead of kicking out of combat!
+                        self.settings_open = True
+                        self.sound.play("ui_click", 0.85)
+                elif not self.settings_open and self.state == "HUB" and event.key in (pygame.K_e, pygame.K_RETURN, pygame.K_SPACE):
+                    if self.hub.nearby_station is not None:
+                        self.active_modal = self.hub.nearby_station["id"]
+                        self.state = "MODAL"
+                        self.sound.play("ui_click", 0.85)
+                elif not self.settings_open and self.state == "COMBAT":
+                    if self.world.pending_anomaly:
+                        if event.key == pygame.K_1:
+                            self.world.resolve_anomaly(0)
+                        elif event.key == pygame.K_2:
+                            self.world.resolve_anomaly(1)
+                    elif self.world.pending_mutator:
+                        if event.key in (pygame.K_1, pygame.K_2, pygame.K_3):
+                            mi = event.key - pygame.K_1
+                            if mi < len(self.world.pending_mutator):
+                                self.world.apply_hull_mutator(self.world.pending_mutator[mi]["id"])
+                    elif self.world.pending_draft:
+                        if event.key == pygame.K_1:
+                            self.world.apply_draft_choice(0)
+                        elif event.key == pygame.K_2:
+                            self.world.apply_draft_choice(1)
+                        elif event.key == pygame.K_3:
+                            self.world.apply_draft_choice(2)
+                        elif event.key == pygame.K_r:
+                            self.world.reroll_draft()
+                    else:
+                        if event.key in (pygame.K_SPACE, pygame.K_LSHIFT):
+                            dash_pressed = True
+                        elif event.key == pygame.K_q:
+                            ult_pressed = True
+                        elif event.key == pygame.K_r:
+                            self.world.trigger_pulse_vent()
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    # Check Settings sliders first
+                    if self.settings_open:
+                        sh = self.hud.slider_hit_test(mouse_pos[0], mouse_pos[1])
+                        if sh is not None:
+                            self.active_slider = sh[0]
+                            self.save_data.setdefault("settings", {})[sh[0]] = round(sh[1], 2)
+                            self._apply_settings()
+                            continue
+                    # Check Skill Tree drag start
+                    if not self.settings_open and self.state == "MODAL" and self.active_modal == "skills" and self.hud.skill_canvas_rect.collidepoint(mouse_pos):
+                        self.hud.skill_dragging = True
+                        self.drag_moved = False
+                    hit = self.hud.hit_test(mouse_pos[0], mouse_pos[1])
+                    if hit is not None:
+                        self._handle_action(hit[0], hit[1])
+                elif event.button == 3 and not self.settings_open and self.state == "COMBAT":
+                    ult_pressed = True
+            elif event.type == pygame.MOUSEBUTTONUP:
+                if event.button == 1:
+                    self.active_slider = None
+                    self.hud.skill_dragging = False
+            elif event.type == pygame.MOUSEMOTION:
+                if self.active_slider is not None and self.settings_open:
+                    sh = self.hud.slider_hit_test(mouse_pos[0], mouse_pos[1])
+                    if sh is not None and sh[0] == self.active_slider:
+                        self.save_data.setdefault("settings", {})[sh[0]] = round(sh[1], 2)
+                        self._apply_settings()
+                elif self.hud.skill_dragging and self.state == "MODAL" and self.active_modal == "skills":
+                    self.hud.skill_pan_x = max(-1050.0, min(1050.0, self.hud.skill_pan_x + event.rel[0]))
+                    self.hud.skill_pan_y = max(-1050.0, min(1050.0, self.hud.skill_pan_y + event.rel[1]))
+                    self.drag_moved = True
+            elif event.type == pygame.MOUSEWHEEL:
+                if not self.settings_open and self.state == "MODAL":
+                    if self.active_modal == "skills":
+                        self.hud.skill_zoom = max(0.34, min(1.45, self.hud.skill_zoom + event.y * 0.08))
+                    elif self.active_modal == "armory":
+                        self.hud.relic_scroll = max(0, self.hud.relic_scroll - event.y)
+
+        # Update simulation & camera (paused when Settings overlay is open!)
+        sim_dt = 0.0 if self.settings_open else self.cam.step_time(dt)
+        if self.state == "TITLE":
+            self.world.update(sim_dt, 0.0, 0.0, (0.0, 0.0), False, False, False)
+            self.cam.follow(self.world.player.x, self.world.player.y, self.world.player.x, self.world.player.y, dt, lookahead=0.0)
+            arena_half = (config.ARENA_HALF_W, config.ARENA_HALF_H)
+            wells = self.world.get_gravity_wells()
+        elif self.state == "HUB":
+            if not self.settings_open:
+                self.hub.update(sim_dt, move_x, move_y, mouse_world, self.renderer)
+            self.cam.follow(
+                self.hub.player.x, self.hub.player.y,
+                self.hub.player.x, self.hub.player.y, dt,
+                lookahead=0.0,
+                half_w_bound=config.HUB_HALF_W,
+                half_h_bound=config.HUB_HALF_H,
+            )
+            arena_half = (config.HUB_HALF_W, config.HUB_HALF_H)
+            wells = self.hub.get_gravity_wells()
+        elif self.state == "MODAL":
+            self.hub.time_sec += dt
+            arena_half = (config.HUB_HALF_W, config.HUB_HALF_H)
+            wells = self.hub.get_gravity_wells()
+        else:  # COMBAT
+            if not self.settings_open:
+                firing = pygame.mouse.get_pressed()[0] or self.save_data.get("settings", {}).get("auto_fire", False)
+                self.world.update(sim_dt, move_x, move_y, mouse_world, firing, dash_pressed, ult_pressed)
+
+            if self.world.is_open_boss_arena:
+                # Grand Open-Space Free-Roam Camera (pan smoothly to Boss during cutscene!)
+                if self.world.cutscene_timer > 0.0 and self.world.boss is not None:
+                    self.cam.follow(self.world.boss.x, self.world.boss.y, self.world.boss.x, self.world.boss.y, dt, lookahead=0.0, half_w_bound=None, half_h_bound=None)
+                else:
+                    self.cam.follow(self.world.player.x, self.world.player.y, mouse_world[0], mouse_world[1], dt, lookahead=0.04, half_w_bound=None, half_h_bound=None)
+                arena_half = (99999.0, 99999.0)
+            else:
+                self.cam.follow(
+                    self.world.player.x, self.world.player.y,
+                    mouse_world[0], mouse_world[1], dt,
+                    lookahead=0.035,
+                    half_w_bound=config.ARENA_HALF_W,
+                    half_h_bound=config.ARENA_HALF_H,
+                )
+                arena_half = (config.ARENA_HALF_W, config.ARENA_HALF_H)
+            wells = self.world.get_gravity_wells()
+
+        if not self.settings_open:
+            self.renderer.particles.update(sim_dt)
+
+        # Sync OS cursor visibility: hide during active combat (replaced by V1 HDR target reticle)
+        show_reticle = (
+            self.state == "COMBAT"
+            and not self.settings_open
+            and not self.world.run_over
+            and self.world.pending_draft is None
+            and self.world.cutscene_timer <= 0.0
+        )
+        pygame.mouse.set_visible(not show_reticle)
+
+        # Render OpenGL HDR Scene + Bloom + Shockwaves + Vector HUD
+        self.gl.begin_scene(self.cam, self.time_sec, 0.0, wells, arena_half=arena_half)
+        self.renderer.clear_frame()
+
+        if self.state in ("TITLE", "COMBAT"):
+            self.world.render(show_reticle=show_reticle)
+        else:
+            self.hub.render(self.renderer)
+
+        self.renderer.flush()
+
+        # Draw crisp HUD surface
+        if self.state == "TITLE":
+            self.hud.draw_title(self.save_data, mouse_pos, self.time_sec)
+        elif self.state == "HUB":
+            self.hud.draw_hub(self.hub, self.cam, self.save_data, mouse_pos)
+        elif self.state == "MODAL" and self.active_modal:
+            self.hud.draw_modal(self.active_modal, self.save_data, mouse_pos)
+        else:
+            self.hud.draw_combat(self.world, self.cam, mouse_pos)
+
+        if self.settings_open:
+            self.hud.draw_settings(self.save_data, in_combat=(self.state == "COMBAT"), fullscreen=self.fullscreen, mouse_pos=mouse_pos)
+
+        self.gl.finish_and_present(self.cam, self.hud.surface)
+        pygame.display.flip()
+
+    def run(self) -> None:
+        try:
+            while self.running:
+                dt = min(0.05, self.clock.tick(config.TARGET_FPS) / 1000.0)
+                self.step_frame(dt)
+        finally:
+            config.write_save_data(self.save_data)
+            self.gl.release()
+            pygame.quit()
+
+
+def main() -> None:
+    SableOrreryApp().run()
+
+
+if __name__ == "__main__":
+    main()
