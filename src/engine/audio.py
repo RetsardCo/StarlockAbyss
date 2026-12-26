@@ -76,9 +76,15 @@ class SoundEngine:
         self.sounds["boss_phase"] = self._make_nova(1.10, 0.58)
         self.sounds["cutscene_boom"] = self._make_explosion(0.85, 58.0, 0.52)
 
-        # 4. UI & Gacha
-        self.sounds["ui_hover"] = self._make_chime(659.25, 0.05, 0.14)
+        # 4. UI, Refit, Skill Tree & Gacha
+        self.sounds["ui_hover"] = self._make_chime(740.0, 0.04, 0.08)
         self.sounds["ui_click"] = self._make_chime(880.0, 0.09, 0.22)
+        self.sounds["refit_scan"] = self._make_whoosh(0.68, 320.0, 1680.0, 0.30)
+        self.sounds["paint_apply"] = self._make_noise_sweep(0.45, 920.0, 420.0, 0.24)
+        self.sounds["part_weld"] = self._make_zap(0.32, 0.28)
+        self.sounds["skill_select"] = self._make_chime(987.77, 0.08, 0.16)
+        self.sounds["skill_unlock"] = self._make_chord([440.0, 554.37, 659.25, 880.0, 1108.73], 0.72, 0.38)
+        self.sounds["warp_drop"] = self._make_whoosh(1.05, 160.0, 1540.0, 0.42)
         self.sounds["gacha_spin"] = self._make_whoosh(0.95, 260.0, 1420.0, 0.34)
         self.sounds["gacha_ssr"] = self._make_chord([523.25, 659.25, 783.99, 1046.50, 1318.51], 0.95, 0.46)
 
@@ -90,6 +96,28 @@ class SoundEngine:
         self.bgm_tracks["hub"] = self._make_hub_bgm()
         self.bgm_tracks["combat"] = self._make_combat_bgm()
         self.bgm_tracks["boss"] = self._make_boss_bgm()
+
+        # 7. Auto-override with real Foley / Google Flow Music audio files placed in assets/sfx/ and assets/bgm/
+        self._load_custom_audio()
+
+    def _load_custom_audio(self) -> None:
+        from pathlib import Path
+        root = Path(__file__).resolve().parent.parent.parent / "assets"
+        sfx_dir = root / "sfx"
+        bgm_dir = root / "bgm"
+        sfx_dir.mkdir(parents=True, exist_ok=True)
+        bgm_dir.mkdir(parents=True, exist_ok=True)
+        for ext in ("*.wav", "*.ogg", "*.mp3"):
+            for fp in sfx_dir.glob(ext):
+                try:
+                    self.sounds[fp.stem.lower()] = pygame.mixer.Sound(str(fp))
+                except Exception:
+                    pass
+            for fp in bgm_dir.glob(ext):
+                try:
+                    self.bgm_tracks[fp.stem.lower()] = pygame.mixer.Sound(str(fp))
+                except Exception:
+                    pass
 
     # -----------------------------------------------------------------------
     # SFX SYNTHESIS

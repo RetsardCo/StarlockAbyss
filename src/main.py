@@ -15,7 +15,8 @@ from src.engine.renderer import Renderer2D
 from src.game.data import DIFFICULTY_TIERS, GACHA_BANNERS, RELICS, SHARD_EXCLUSIVE_SHIPS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, get_active_banner_rotation, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
-from src.game.net_coop import LocalCoopSession
+from src.game.net_coop import LocalCoopSession, PvpNetSession
+from src.game.pvp import PvpArenaWorld, PvpConfig
 from src.game.world import GameWorld
 
 
@@ -100,8 +101,13 @@ class StarlockAbyssApp:
         self.hud = HUD(self.width, self.height)
         self.hub = AnchorageHub(self.save_data)
         self.world = GameWorld(self.save_data, self.sound, self.cam, self.renderer)
+        self.pvp_world = PvpArenaWorld(self.save_data, self.sound, self.cam, self.renderer)
+        self.pvp_cfg = PvpConfig()
+        self.pvp_net = PvpNetSession()
+        self.pvp_ban_brush: bool = False
+        self.editing_pvp_ip: bool = False
 
-        self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT
+        self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT | PVP
         self.active_modal: str | None = None
         self.settings_open: bool = False
         self.active_slider: str | None = None
@@ -183,16 +189,23 @@ class StarlockAbyssApp:
             self.active_modal = None
             self.settings_open = False
             self.world.start_run(0, ascension_heat=self.hud.ascension_heat, difficulty_idx=int(self.save_data.get("difficulty_idx", 0)))
+            self.hud.start_warp_drop_cinematic("CAMPAIGN  //  SECTOR 1", "ORBITAL FLOOR DROP", config.UI_VIOLET, self.save_data, squad_count=1)
+            self.sound.play("warp_drop", 0.92)
         elif action == "launch_sector" or action == "retry_sector":
+            sec = int(payload)
             self.state = "COMBAT"
             self.active_modal = None
             self.settings_open = False
-            self.world.start_run(int(payload), ascension_heat=self.hud.ascension_heat, difficulty_idx=int(self.save_data.get("difficulty_idx", 0)))
+            self.world.start_run(sec, ascension_heat=self.hud.ascension_heat, difficulty_idx=int(self.save_data.get("difficulty_idx", 0)))
+            self.hud.start_warp_drop_cinematic(f"CAMPAIGN  //  SECTOR {sec + 1}", "WARP GATE ENTRY", config.UI_VIOLET, self.save_data, squad_count=1)
+            self.sound.play("warp_drop", 0.92)
         elif action == "launch_daily":
             self.state = "COMBAT"
             self.active_modal = None
             self.settings_open = False
             self.world.start_daily(ascension_heat=max(1, self.hud.ascension_heat))
+            self.hud.start_warp_drop_cinematic("DAILY ANOMALY", "TEMPORAL FLOOR DROP", config.UI_CYAN, self.save_data, squad_count=1)
+            self.sound.play("warp_drop", 0.92)
         elif action == "launch_sovereign_hunt":
             self.state = "COMBAT"
             self.active_modal = None
@@ -202,6 +215,10 @@ class StarlockAbyssApp:
                 coop_players=self.coop.player_count,
                 difficulty_idx=int(self.save_data.get("difficulty_idx", 0)),
             )
+            sq = self.coop.player_count
+            sub = f"{sq}-PILOT CO-OP SQUAD DROP" if sq > 1 else "SOVEREIGN BOUNTY DROP"
+            self.hud.start_warp_drop_cinematic("SOVEREIGN HUNT", sub, config.UI_GOLD, self.save_data, squad_count=sq)
+            self.sound.play("warp_drop", 0.95)
         elif action == "launch_endless":
             self.state = "COMBAT"
             self.active_modal = None
@@ -212,6 +229,10 @@ class StarlockAbyssApp:
                 coop_players=self.coop.player_count,
                 difficulty_idx=int(self.save_data.get("difficulty_idx", 0)),
             )
+            sq = self.coop.player_count
+            sub = f"{sq}-PILOT SQUAD  |  INFINITE LOOP 1" if sq > 1 else "INFINITE ABYSS  //  LOOP 1"
+            self.hud.start_warp_drop_cinematic("ENDLESS ABYSS", sub, config.UI_CRIMSON, self.save_data, squad_count=sq)
+            self.sound.play("warp_drop", 0.95)
         elif action == "toggle_modifier":
             mid = str(payload)
             if mid in self.selected_modifiers:
@@ -255,9 +276,68 @@ class StarlockAbyssApp:
             self.state = "HUB"
             self.active_modal = None
             self.editing_callsign = False
+            self.editing_pvp_ip = False
             self.hud.gacha_anim_active = False
             self.hud.skill_dragging = False
             self.hub.sync_player_from_save()
+        elif action == "pvp_cycle_rounds":
+            cycle = [3, 5, 7]
+            idx = (cycle.index(self.pvp_cfg.max_rounds) + 1) % len(cycle) if self.pvp_cfg.max_rounds in cycle else 0
+            self.pvp_cfg.max_rounds = cycle[idx]
+        elif action == "pvp_cycle_team_size":
+            self.pvp_cfg.team_size = (int(getattr(self.pvp_cfg, "team_size", 1)) % 3) + 1
+        elif action == "pvp_toggle_bans":
+            self.pvp_cfg.bans_enabled = not self.pvp_cfg.bans_enabled
+            if not self.pvp_cfg.bans_enabled:
+                self.pvp_ban_brush = False
+        elif action == "pvp_cycle_timer":
+            cycle = [0, 60, 90, 120]
+            idx = (cycle.index(self.pvp_cfg.time_limit) + 1) % len(cycle) if self.pvp_cfg.time_limit in cycle else 0
+            self.pvp_cfg.time_limit = cycle[idx]
+        elif action == "pvp_toggle_arena":
+            self.pvp_cfg.bounded_room = not self.pvp_cfg.bounded_room
+        elif action == "pvp_set_mode":
+            mode = str(payload)
+            self.pvp_cfg.mode = mode
+            self.editing_pvp_ip = False
+            if mode == "HOST":
+                self.pvp_net.start_host()
+            elif mode == "CLIENT":
+                self.pvp_net.start_client(self.pvp_cfg.join_ip)
+            else:
+                self.pvp_net.stop()
+        elif action == "pvp_edit_ip":
+            self.editing_pvp_ip = not self.editing_pvp_ip
+            if not self.editing_pvp_ip and self.pvp_cfg.mode == "CLIENT":
+                self.pvp_net.start_client(self.pvp_cfg.join_ip)
+        elif action == "pvp_toggle_brush":
+            if self.pvp_cfg.bans_enabled:
+                self.pvp_ban_brush = not self.pvp_ban_brush
+        elif action == "pvp_click_mod":
+            mid = str(payload)
+            if self.pvp_ban_brush and self.pvp_cfg.bans_enabled:
+                if mid in self.pvp_cfg.banned_modules:
+                    self.pvp_cfg.banned_modules.remove(mid)
+                else:
+                    self.pvp_cfg.banned_modules.append(mid)
+                    if mid in self.pvp_cfg.p1_modules:
+                        self.pvp_cfg.p1_modules.remove(mid)
+            else:
+                if self.pvp_cfg.bans_enabled and mid in self.pvp_cfg.banned_modules:
+                    pass
+                elif mid in self.pvp_cfg.p1_modules:
+                    self.pvp_cfg.p1_modules.remove(mid)
+                elif len(self.pvp_cfg.p1_modules) < 5:
+                    self.pvp_cfg.p1_modules.append(mid)
+        elif action == "launch_pvp" or action == "pvp_rematch":
+            self.state = "PVP"
+            self.active_modal = None
+            self.settings_open = False
+            self.editing_pvp_ip = False
+            self.pvp_world.start_match(self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
+            sub = f"{self.pvp_cfg.team_size}V{self.pvp_cfg.team_size}  |  BO{self.pvp_cfg.max_rounds}  |  {'LAN DUEL' if self.pvp_cfg.mode != 'BOT' else 'VS ACE BOT'}"
+            self.hud.start_warp_drop_cinematic("PVP ARENA  //  ROUND 1", sub, config.UI_CYAN, self.save_data, squad_count=2, is_pvp=True)
+            self.sound.play("warp_drop", 0.95)
         elif action == "banner_select":
             self.save_data["gacha_banner_idx"] = int(payload) % len(GACHA_BANNERS)
             self.sound.play("ui_click", 0.7)
@@ -350,17 +430,23 @@ class StarlockAbyssApp:
             pid = str(payload)
             sid = self.save_data.get("selected_ship", "vex_09")
             if pid in self.save_data.get("unlocked_paints", ["default"]) and pid in SHIP_PAINTS:
+                prev_p = self.save_data["owned_ships"][sid].get("paint", "default")
                 self.save_data["owned_ships"][sid]["paint"] = pid
                 self.hub.sync_player_from_save()
-                self.sound.play("ui_click", 0.7)
+                pdef = SHIP_PAINTS[pid]
+                self.hud.start_refit_anim("paint", pdef["trim_ui"], f"COATING: {pdef['name']}", prev_paint=prev_p)
+                self.sound.play("paint_apply", 0.90)
                 config.write_save_data(self.save_data)
         elif action == "set_ship_skin":
             sk_id = str(payload)
             sid = self.save_data.get("selected_ship", "vex_09")
             if sk_id in self.save_data.get("unlocked_skins", ["standard"]) and sk_id in SHIP_SKINS:
+                prev_s = self.save_data["owned_ships"][sid].get("skin", "standard")
                 self.save_data["owned_ships"][sid]["skin"] = sk_id
                 self.hub.sync_player_from_save()
-                self.sound.play("ui_click", 0.7)
+                skdef = SHIP_SKINS[sk_id]
+                self.hud.start_refit_anim("skin", config.UI_CYAN, f"CHASSIS: {skdef['name']}", prev_skin=prev_s)
+                self.sound.play("refit_scan", 0.92)
                 config.write_save_data(self.save_data)
         elif action == "select_ship":
             sid = str(payload)
@@ -378,8 +464,15 @@ class StarlockAbyssApp:
                 self.save_data["aetherium"] -= cost
                 parts[pid] = lv + 1
                 self.hub.sync_player_from_save()
-                self.sound.play("level_up", 0.8)
+                self.hud.start_refit_anim("part", config.UI_GOLD, f"{pid.upper()} LV {lv + 1}!")
+                self.sound.play("part_weld", 0.92)
+                self.sound.play("level_up", 0.65)
                 config.write_save_data(self.save_data)
+        elif action == "select_skill":
+            nid = str(payload)
+            if nid in SKILL_TREE:
+                self.hud.selected_skill_id = nid
+                self.sound.play("skill_select", 0.85)
         elif action == "buy_skill":
             nid = str(payload)
             node = SKILL_TREE.get(nid)
@@ -389,7 +482,9 @@ class StarlockAbyssApp:
                     self.save_data["aetherium"] -= node["cost"]
                     unlocked.append(nid)
                     self.hub.sync_player_from_save()
-                    self.sound.play("level_up", 0.85)
+                    bcols = {"core": config.UI_GOLD, "ballistics": config.UI_GOLD, "precision": config.UI_ORANGE, "tempo": config.UI_CYAN, "phase": (92, 185, 255), "aegis": config.UI_MINT, "arcane": config.UI_VIOLET, "merge": config.UI_CRIMSON}
+                    self.hud.start_skill_unlock_anim(nid, bcols.get(node["branch"], config.UI_GOLD))
+                    self.sound.play("skill_unlock", 0.95)
                     config.write_save_data(self.save_data)
         elif action == "skill_recenter":
             self.hud.skill_pan_x = 0.0
@@ -474,10 +569,20 @@ class StarlockAbyssApp:
                         self.settings_open = False
                     elif self.state == "MODAL":
                         self._handle_action("close_modal", None)
-                    elif self.state in ("COMBAT", "HUB"):
+                    elif self.state in ("COMBAT", "HUB", "PVP"):
                         # ESC opens Settings / Pause menu instead of kicking out of combat!
                         self.settings_open = True
                         self.sound.play("ui_click", 0.85)
+                elif not self.settings_open and self.state == "MODAL" and self.active_modal == "pvp_arena" and self.editing_pvp_ip:
+                    cur = str(self.pvp_cfg.join_ip)
+                    if event.key == pygame.K_RETURN:
+                        self.editing_pvp_ip = False
+                        if self.pvp_cfg.mode == "CLIENT":
+                            self.pvp_net.start_client(self.pvp_cfg.join_ip)
+                    elif event.key == pygame.K_BACKSPACE:
+                        self.pvp_cfg.join_ip = cur[:-1]
+                    elif event.unicode and (event.unicode.isdigit() or event.unicode == ".") and len(cur) < 15:
+                        self.pvp_cfg.join_ip = cur + event.unicode
                 elif not self.settings_open and self.state == "MODAL" and self.active_modal == "profile" and self.editing_callsign:
                     prof = self.save_data.setdefault("profile", {"callsign": "PILOT-01", "emblem": 0})
                     cur = str(prof.get("callsign", "PILOT-01"))
@@ -525,6 +630,9 @@ class StarlockAbyssApp:
                             ult_pressed = True
                         elif event.key == pygame.K_r:
                             self.world.trigger_pulse_vent()
+                elif not self.settings_open and self.state == "PVP":
+                    if event.key in (pygame.K_SPACE, pygame.K_LSHIFT):
+                        dash_pressed = True
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
                     # Check Settings sliders first
@@ -541,6 +649,7 @@ class StarlockAbyssApp:
                         self.drag_moved = False
                     hit = self.hud.hit_test(mouse_pos[0], mouse_pos[1])
                     if hit is not None:
+                        self.hud.spawn_ui_ripple(mouse_pos[0], mouse_pos[1], config.UI_GOLD if hit[0] in ("buy_skill", "upgrade_part", "launch_pvp", "launch_endless", "launch_sovereign_hunt") else config.UI_CYAN)
                         self._handle_action(hit[0], hit[1])
                 elif event.button == 3 and not self.settings_open and self.state == "COMBAT":
                     ult_pressed = True
@@ -574,7 +683,8 @@ class StarlockAbyssApp:
             wells = self.world.get_gravity_wells()
         elif self.state == "HUB":
             if not self.settings_open:
-                self.hub.update(sim_dt, move_x, move_y, mouse_world, self.renderer)
+                hub_firing = pygame.mouse.get_pressed()[0]
+                self.hub.update(sim_dt, move_x, move_y, mouse_world, self.renderer, firing=hub_firing)
             self.cam.follow(
                 self.hub.player.x, self.hub.player.y,
                 self.hub.player.x, self.hub.player.y, dt,
@@ -588,6 +698,12 @@ class StarlockAbyssApp:
             self.hub.time_sec += dt
             arena_half = (config.HUB_HALF_W, config.HUB_HALF_H)
             wells = self.hub.get_gravity_wells()
+        elif self.state == "PVP":
+            if not self.settings_open:
+                pvp_firing = pygame.mouse.get_pressed()[0] or self.save_data.get("settings", {}).get("auto_fire", False)
+                self.pvp_world.update(sim_dt, move_x, move_y, mouse_world, pvp_firing, dash_pressed)
+            arena_half = (self.pvp_world.ROOM_HALF_W, self.pvp_world.ROOM_HALF_H) if self.pvp_cfg.bounded_room else (99999.0, 99999.0)
+            wells = []
         else:  # COMBAT
             if not self.settings_open:
                 firing = pygame.mouse.get_pressed()[0] or self.save_data.get("settings", {}).get("auto_fire", False)
@@ -633,6 +749,8 @@ class StarlockAbyssApp:
 
         if self.state in ("TITLE", "COMBAT"):
             self.world.render(show_reticle=show_reticle)
+        elif self.state == "PVP":
+            self.pvp_world.render(self.renderer)
         else:
             self.hub.render(self.renderer)
 
@@ -649,12 +767,23 @@ class StarlockAbyssApp:
                 selected_mods=self.selected_modifiers,
                 coop_session=self.coop,
                 editing_callsign=self.editing_callsign,
+                pvp_cfg=self.pvp_cfg,
+                pvp_net=self.pvp_net,
+                pvp_ban_brush=self.pvp_ban_brush,
+                editing_pvp_ip=self.editing_pvp_ip,
             )
+        elif self.state == "PVP":
+            self.hud.draw_pvp_hud(self.pvp_world, self.cam, mouse_pos)
         else:
             self.hud.draw_combat(self.world, self.cam, mouse_pos)
 
         if self.settings_open:
-            self.hud.draw_settings(self.save_data, in_combat=(self.state == "COMBAT"), fullscreen=self.fullscreen, mouse_pos=mouse_pos, world=self.world if self.state == "COMBAT" else None)
+            self.hud.draw_settings(self.save_data, in_combat=(self.state in ("COMBAT", "PVP")), fullscreen=self.fullscreen, mouse_pos=mouse_pos, world=self.world if self.state == "COMBAT" else None)
+
+        self.hud.draw_warp_drop_cinematic()
+        if self.hud.check_hover_changed(mouse_pos[0], mouse_pos[1]):
+            self.sound.play("ui_hover", 0.45)
+        self.hud.draw_ui_ripples()
 
         self.gl.finish_and_present(self.cam, self.hud.surface)
         pygame.display.flip()
@@ -666,6 +795,7 @@ class StarlockAbyssApp:
                 self.step_frame(dt)
         finally:
             self.coop.stop()
+            self.pvp_net.stop()
             config.write_save_data(self.save_data)
             self.gl.release()
             pygame.quit()

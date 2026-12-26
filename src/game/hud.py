@@ -68,6 +68,13 @@ class HUD:
         self.sliders: list[tuple[pygame.Rect, str, float]] = []
         self.last_gacha_result: str = ""
         self.hovered_skill_id: str | None = None
+        self.selected_skill_id: str | None = None
+        self.skill_unlock_anim: dict | None = None
+        self.refit_anim: dict | None = None
+        self.warp_drop_anim: dict | None = None
+        self.ui_ripples: list[dict] = []
+        self._last_hover_key: str | None = None
+        self.ui_time: float = 0.0
 
         # Vast Draggable & Zoomable Skill Tree state
         self.skill_pan_x: float = 0.0
@@ -151,9 +158,178 @@ class HUD:
         self.gacha_anim_time = 0.0
         self.cosmetic_results = results
 
+    def start_refit_anim(
+        self,
+        kind: str,
+        accent: tuple[int, int, int],
+        label: str,
+        prev_skin: str = "standard",
+        prev_paint: str = "default",
+    ) -> None:
+        self.refit_anim = {
+            "kind": kind,
+            "t": 0.0,
+            "dur": 1.15,
+            "accent": accent,
+            "label": label,
+            "prev_skin": prev_skin,
+            "prev_paint": prev_paint,
+        }
+
+    def start_skill_unlock_anim(self, nid: str, col: tuple[int, int, int]) -> None:
+        self.skill_unlock_anim = {"nid": nid, "t": 0.0, "dur": 1.15, "col": col}
+
+    def start_warp_drop_cinematic(
+        self,
+        title: str,
+        subtitle: str,
+        accent: tuple[int, int, int],
+        save_data: dict,
+        squad_count: int = 1,
+        is_pvp: bool = False,
+    ) -> None:
+        sid = save_data.get("selected_ship", "vex_09")
+        sdata = save_data.get("owned_ships", {}).get(sid, {})
+        self.warp_drop_anim = {
+            "title": title,
+            "subtitle": subtitle,
+            "accent": accent,
+            "t": 0.0,
+            "dur": 1.85,
+            "ship_id": sid,
+            "parts": dict(sdata.get("parts", {})),
+            "paint": sdata.get("paint", "default"),
+            "skin": sdata.get("skin", "standard"),
+            "squad_count": max(1, min(4, int(squad_count))),
+            "is_pvp": bool(is_pvp),
+        }
+
+    def spawn_ui_ripple(self, x: int, y: int, col: tuple[int, int, int] = config.UI_CYAN) -> None:
+        self.ui_ripples.append({"x": x, "y": y, "t": 0.0, "dur": 0.34, "col": col})
+
+    def check_hover_changed(self, mx: int, my: int) -> bool:
+        hit = self.hit_test(mx, my)
+        key = f"{hit[0]}:{hit[1]}" if hit is not None else None
+        changed = (key is not None and key != self._last_hover_key)
+        self._last_hover_key = key
+        return changed
+
+    def draw_ui_ripples(self) -> None:
+        for rp in self.ui_ripples:
+            p = min(1.0, rp["t"] / rp["dur"])
+            inv = 1.0 - p
+            rad = int(8 + p * 34)
+            col = rp["col"]
+            alpha = int(220 * inv)
+            if alpha <= 4:
+                continue
+            ov = pygame.Surface((rad * 2 + 8, rad * 2 + 8), pygame.SRCALPHA)
+            c = rad + 4
+            pygame.draw.circle(ov, (*col[:3], alpha), (c, c), rad, 2)
+            for k in range(6):
+                a = k * (math.tau / 6.0) + p * 0.9
+                r0 = max(2, int(rad * 0.55))
+                r1 = int(rad + 4)
+                pygame.draw.line(ov, (*col[:3], int(alpha * 0.8)), (c + int(math.cos(a) * r0), c + int(math.sin(a) * r0)), (c + int(math.cos(a) * r1), c + int(math.sin(a) * r1)), 2)
+            self.surface.blit(ov, (rp["x"] - c, rp["y"] - c))
+
+    def draw_warp_drop_cinematic(self) -> None:
+        wd = self.warp_drop_anim
+        if wd is None:
+            return
+        t = wd["t"]
+        dur = wd["dur"]
+        prog = min(1.0, t / dur)
+        fade = 1.0 if prog < 0.74 else max(0.0, (1.0 - prog) / 0.26)
+        cx, cy = self.width // 2, self.height // 2
+        col = wd["accent"]
+
+        ov = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        ov.fill((4, 7, 16, int(218 * fade)))
+
+        # Radial hyperspace warp star-streaks rushing outward from portal vortex
+        for k in range(28):
+            a = k * (math.tau / 28.0) + prog * 0.45
+            r0 = 36 + ((k * 37 + int(t * 580)) % 360)
+            r1 = r0 + int(68 + 80 * (1.0 - min(1.0, prog * 1.4)))
+            x0, y0 = cx + int(math.cos(a) * r0), cy + int(math.sin(a) * r0)
+            x1, y1 = cx + int(math.cos(a) * r1), cy + int(math.sin(a) * r1)
+            pygame.draw.line(ov, (*col[:3], int(165 * fade)), (x0, y0), (x1, y1), 2)
+
+        # Expanding portal vortex rings + floor drop shockwave
+        ring_p = min(1.0, prog / 0.55)
+        ring_r = int(42 + ring_p * 250)
+        pygame.draw.circle(ov, (*col[:3], int(210 * fade)), (cx, cy), ring_r, 3)
+        pygame.draw.circle(ov, (255, 255, 255, int(145 * fade)), (cx, cy), max(8, int(ring_r * 0.62)), 2)
+
+        # Cinematic letterbox bars
+        bar_h = int(68 * fade)
+        if bar_h > 2:
+            pygame.draw.rect(ov, (6, 9, 18, int(245 * fade)), (0, 0, self.width, bar_h))
+            pygame.draw.rect(ov, (6, 9, 18, int(245 * fade)), (0, self.height - bar_h, self.width, bar_h))
+            pygame.draw.line(ov, (*col[:3], int(210 * fade)), (0, bar_h), (self.width, bar_h), 2)
+            pygame.draw.line(ov, (*col[:3], int(210 * fade)), (0, self.height - bar_h), (self.width, self.height - bar_h), 2)
+
+        # Formation Warp-In Ships (Solo, Multi-Pilot Co-op V-Formation, or 1v1 PVP Clash!)
+        drop_e = min(1.0, prog / 0.52)
+        ease = 1.0 - (1.0 - drop_e) ** 3
+        if wd["is_pvp"]:
+            p1x = int(cx - 420 + ease * 270)
+            p2x = int(cx + 420 - ease * 270)
+            pygame.draw.line(ov, (82, 232, 255, int(190 * fade)), (p1x - 160, cy - 18), (p1x, cy - 18), 4)
+            pygame.draw.line(ov, (255, 86, 126, int(190 * fade)), (p2x + 160, cy - 18), (p2x, cy - 18), 4)
+            icons.draw_ship_preview(ov, p1x, cy - 18, 1.9, wd["ship_id"], wd["parts"], paint_id=wd["paint"], skin_id=wd["skin"])
+            icons.draw_ship_preview(ov, p2x, cy - 18, 1.9, "kestrel_iv", wd["parts"], paint_id="crimson_overdrive", skin_id="standard")
+            vs_s = self.f_cut.render("VS", True, config.UI_GOLD)
+            vs_s.set_alpha(int(255 * fade))
+            ov.blit(vs_s, vs_s.get_rect(center=(cx, cy - 18)))
+        else:
+            sq = wd["squad_count"]
+            sq_cols = [config.UI_CYAN, config.UI_MINT, config.UI_GOLD, config.UI_CRIMSON]
+            sq_offs = [(0, 0)] if sq == 1 else ([(-86, 24), (86, 24)] if sq == 2 else ([(0, -20), (-118, 34), (118, 34)] if sq == 3 else [(-54, -18), (54, -18), (-150, 38), (150, 38)]))
+            for i, (ox, oy) in enumerate(sq_offs):
+                sx_s = cx + ox
+                sy_s = int(self.height + 90 - ease * (self.height * 0.5 + 112 - oy))
+                scol = sq_cols[i % len(sq_cols)]
+                pygame.draw.line(ov, (*scol[:3], int(185 * fade)), (sx_s, sy_s + 18), (sx_s, sy_s + 145), 4)
+                icons.draw_ship_preview(ov, sx_s, sy_s, 1.85 if i == 0 else 1.45, wd["ship_id"], wd["parts"], paint_id=wd["paint"], skin_id=wd["skin"])
+                if sq > 1:
+                    pt = self.f_small.render(f"P{i + 1}", True, scol)
+                    pt.set_alpha(int(240 * fade))
+                    ov.blit(pt, pt.get_rect(center=(sx_s, sy_s + 46)))
+
+        # Mode & Floor Title Reveal Banner
+        if prog >= 0.24:
+            bp = min(1.0, (prog - 0.24) / 0.28)
+            ba = int(255 * min(bp, fade))
+            ts = self.f_cut.render(wd["title"], True, (255, 255, 255))
+            ss = self.f_h2.render(wd["subtitle"], True, col)
+            ts.set_alpha(ba)
+            ss.set_alpha(ba)
+            ov.blit(ts, ts.get_rect(center=(cx, cy + 92)))
+            ov.blit(ss, ss.get_rect(center=(cx, cy + 132)))
+
+        self.surface.blit(ov, (0, 0))
+
     def step_animations(self, dt: float) -> None:
+        self.ui_time += dt
         if self.gacha_anim_active:
             self.gacha_anim_time += dt
+        if self.refit_anim is not None:
+            self.refit_anim["t"] += dt
+            if self.refit_anim["t"] >= self.refit_anim["dur"]:
+                self.refit_anim = None
+        if self.skill_unlock_anim is not None:
+            self.skill_unlock_anim["t"] += dt
+            if self.skill_unlock_anim["t"] >= self.skill_unlock_anim["dur"]:
+                self.skill_unlock_anim = None
+        if self.warp_drop_anim is not None:
+            self.warp_drop_anim["t"] += dt
+            if self.warp_drop_anim["t"] >= self.warp_drop_anim["dur"]:
+                self.warp_drop_anim = None
+        for rp in self.ui_ripples:
+            rp["t"] += dt
+        self.ui_ripples = [rp for rp in self.ui_ripples if rp["t"] < rp["dur"]]
 
     # -----------------------------------------------------------------------
     # PRIMITIVE UI HELPERS
@@ -551,6 +727,38 @@ class HUD:
                 icons.draw_station_icon(self.surface, st["id"], prect.x + 15, prect.centery, 8, st["ui"])
                 self.surface.blit(lbl, (prect.x + 28, prect.centery - lbl.get_height() // 2))
 
+        # Firing Range Dummy Live DPS Pill + Floating Damage Numbers
+        dx_s, dy_s = cam.world_to_screen(hub.dummy_x, hub.dummy_y + 54.0)
+        if -140 < dx_s < self.width + 140 and -40 < dy_s < self.height + 40:
+            dps_txt = f"DPS {int(hub.dummy_dps)}  |  HIT {int(hub.dummy_last_hit)}  |  TOT {int(hub.dummy_total_dmg)}"
+            ds = self.f_small.render(dps_txt, True, config.UI_GOLD)
+            dr = pygame.Rect(int(dx_s - ds.get_width() // 2 - 22), int(dy_s - 13), ds.get_width() + 34, 26)
+            pygame.draw.rect(self.surface, (10, 14, 24, 224), dr, border_radius=13)
+            pygame.draw.rect(self.surface, config.UI_ORANGE, dr, 1, border_radius=13)
+            pygame.draw.circle(self.surface, config.UI_ORANGE, (dr.x + 12, dr.centery), 5, 2)
+            pygame.draw.circle(self.surface, config.UI_CRIMSON, (dr.x + 12, dr.centery), 2)
+            self.surface.blit(ds, (dr.x + 24, dr.centery - ds.get_height() // 2))
+        for ft in getattr(hub, "texts", []):
+            fx, fy = cam.world_to_screen(ft.x, ft.y)
+            fs = self.f_bold.render(ft.text, True, ft.col)
+            self.surface.blit(fs, fs.get_rect(center=(int(fx), int(fy))))
+        # Lively NPC Proximity Callout Bubbles (compact icon + short bark)
+        for npc in getattr(hub, "npcs", []):
+            if math.hypot(hub.player.x - npc["x"], hub.player.y - npc["y"]) < 155.0:
+                nx, ny = cam.world_to_screen(npc["x"], npc["y"] + 34.0)
+                if -120 < nx < self.width + 120 and -40 < ny < self.height + 40:
+                    ns = self.f_small.render(f"{npc['name']}: {npc['bark']}", True, npc["ui"])
+                    nr = pygame.Rect(int(nx - ns.get_width() // 2 - 12), int(ny - 12), ns.get_width() + 24, 24)
+                    pygame.draw.rect(self.surface, (10, 15, 28, 224), nr, border_radius=12)
+                    pygame.draw.rect(self.surface, npc["ui"], nr, 1, border_radius=12)
+                    self.surface.blit(ns, ns.get_rect(center=nr.center))
+        if hub.in_firing_range():
+            fr_s = self.f_small.render("FIRING RANGE  [LMB]", True, config.UI_ORANGE)
+            fr_r = pygame.Rect(self.width // 2 - fr_s.get_width() // 2 - 14, 18, fr_s.get_width() + 28, 26)
+            pygame.draw.rect(self.surface, (12, 16, 28, 220), fr_r, border_radius=13)
+            pygame.draw.rect(self.surface, config.UI_ORANGE, fr_r, 1, border_radius=13)
+            self.surface.blit(fr_s, fr_s.get_rect(center=fr_r.center))
+
         if hub.nearby_station is not None:
             px, py = cam.world_to_screen(hub.player.x, hub.player.y + 46.0)
             st = hub.nearby_station
@@ -808,6 +1016,10 @@ class HUD:
         selected_mods: set[str] | None = None,
         coop_session: object | None = None,
         editing_callsign: bool = False,
+        pvp_cfg: object | None = None,
+        pvp_net: object | None = None,
+        pvp_ban_brush: bool = False,
+        editing_pvp_ip: bool = False,
     ) -> None:
         self.clear()
         if self.gacha_anim_active:
@@ -827,6 +1039,8 @@ class HUD:
             self._draw_warp_gate(save_data, mouse_pos)
         elif modal_id in ("sovereign_hunt", "endless_abyss"):
             self._draw_mode_portal_modal(modal_id, save_data, selected_mods or set(), coop_session, mouse_pos)
+        elif modal_id == "pvp_arena" and pvp_cfg is not None:
+            self._draw_pvp_modal(pvp_cfg, pvp_net, pvp_ban_brush, editing_pvp_ip, save_data, mouse_pos)
         elif modal_id == "profile":
             self._draw_profile_modal(save_data, editing_callsign, mouse_pos)
 
@@ -1274,7 +1488,56 @@ class HUD:
         prev_cy = left.y + 162
         pygame.draw.circle(self.surface, (28, 42, 68), (left.centerx, prev_cy), 96, 1)
         pygame.draw.circle(self.surface, (42, 68, 102), (left.centerx, prev_cy), 68, 1)
-        icons.draw_ship_preview(self.surface, left.centerx, prev_cy, 2.75, sid, parts, paint_id=cur_paint, skin_id=cur_skin)
+        ra = self.refit_anim
+        if ra is not None:
+            prog = min(1.0, ra["t"] / ra["dur"])
+            ease = prog * prog * (3.0 - 2.0 * prog)
+            acol = ra["accent"]
+            p_box = pygame.Rect(left.centerx - 102, prev_cy - 102, 204, 204)
+            if ra["kind"] == "skin":
+                # Holographic vertical laser sweep: old skin below scanline, new skin revealed above!
+                scan_y = int(p_box.top + ease * p_box.h)
+                old_clip = self.surface.get_clip()
+                self.surface.set_clip(pygame.Rect(p_box.x, scan_y, p_box.w, max(0, p_box.bottom - scan_y)))
+                icons.draw_ship_preview(self.surface, left.centerx, prev_cy, 2.75, sid, parts, paint_id=cur_paint, skin_id=ra["prev_skin"])
+                self.surface.set_clip(pygame.Rect(p_box.x, p_box.top, p_box.w, max(0, scan_y - p_box.top)))
+                icons.draw_ship_preview(self.surface, left.centerx, prev_cy, 2.75, sid, parts, paint_id=cur_paint, skin_id=cur_skin)
+                self.surface.set_clip(old_clip)
+                pygame.draw.line(self.surface, acol, (p_box.left + 8, scan_y), (p_box.right - 8, scan_y), 3)
+                pygame.draw.line(self.surface, (255, 255, 255), (p_box.left + 16, scan_y), (p_box.right - 16, scan_y), 1)
+                for k in range(5):
+                    sx_p = p_box.left + 28 + k * 36 + int(math.sin(self.ui_time * 32.0 + k) * 6)
+                    pygame.draw.circle(self.surface, acol, (sx_p, scan_y), 3)
+            elif ra["kind"] == "paint":
+                # Radial neon plasma-coating wave revealing new paint
+                icons.draw_ship_preview(self.surface, left.centerx, prev_cy, 2.75, sid, parts, paint_id=cur_paint if prog > 0.28 else ra["prev_paint"], skin_id=cur_skin)
+                wave_r = int(14 + ease * 102)
+                pygame.draw.circle(self.surface, acol, (left.centerx, prev_cy), wave_r, 3)
+                pygame.draw.circle(self.surface, (255, 255, 255), (left.centerx, prev_cy), max(4, wave_r - 12), 1)
+                for k in range(10):
+                    a = k * (math.tau / 10.0) + prog * 2.8
+                    px_s = left.centerx + int(math.cos(a) * wave_r)
+                    py_s = prev_cy + int(math.sin(a) * wave_r)
+                    pygame.draw.circle(self.surface, acol, (px_s, py_s), 3)
+            else:
+                # Engineering Part Upgrade: dual robotic laser weld beams + hex shockwave!
+                scale_pop = 2.75 + 0.22 * math.sin(prog * math.pi)
+                icons.draw_ship_preview(self.surface, left.centerx, prev_cy, scale_pop, sid, parts, paint_id=cur_paint, skin_id=cur_skin)
+                if prog < 0.72:
+                    wx = left.centerx + int(math.sin(self.ui_time * 28.0) * 24)
+                    wy = prev_cy + int(math.cos(self.ui_time * 24.0) * 18)
+                    pygame.draw.line(self.surface, acol, (p_box.left + 14, p_box.top + 14), (wx, wy), 3)
+                    pygame.draw.line(self.surface, config.UI_GOLD, (p_box.right - 14, p_box.top + 14), (wx, wy), 3)
+                    pygame.draw.circle(self.surface, (255, 255, 255), (wx, wy), 7)
+                shock_r = int(18 + ease * 96)
+                pygame.draw.circle(self.surface, config.UI_GOLD, (left.centerx, prev_cy), shock_r, 2)
+            # Animated Refit Status Pill across bottom of preview
+            pill_s = self.f_small.render(ra["label"], True, (10, 14, 24))
+            pill_r = pygame.Rect(left.centerx - pill_s.get_width() // 2 - 12, prev_cy + 78, pill_s.get_width() + 24, 22)
+            pygame.draw.rect(self.surface, acol, pill_r, border_radius=11)
+            self.surface.blit(pill_s, pill_s.get_rect(center=pill_r.center))
+        else:
+            icons.draw_ship_preview(self.surface, left.centerx, prev_cy, 2.75, sid, parts, paint_id=cur_paint, skin_id=cur_skin)
 
         # NEON PAINT PALETTE SWATCHES (8 Colors, 2x4 Grid)
         py0 = left.y + 276
@@ -1405,7 +1668,25 @@ class HUD:
                 else:
                     pygame.draw.line(self.surface, (34, 44, 68), (x0, y0), (x1, y1), 1)
 
-        # 3. Draw all 61 HD-icon nodes & detect hover
+        # 2B. Constellation Unlock Energy Surge along prerequisite edges!
+        sua = self.skill_unlock_anim
+        if sua is not None and sua["nid"] in SKILL_TREE:
+            unode = SKILL_TREE[sua["nid"]]
+            ux, uy = node_xy(unode["pos"])
+            prog = min(1.0, sua["t"] / sua["dur"])
+            ucol = sua["col"]
+            if prog < 0.55:
+                ep = min(1.0, prog / 0.45)
+                for req in unode["req"]:
+                    if req in SKILL_TREE:
+                        rx0, ry0 = node_xy(SKILL_TREE[req]["pos"])
+                        px_e = int(rx0 + (ux - rx0) * ep)
+                        py_e = int(ry0 + (uy - ry0) * ep)
+                        pygame.draw.line(self.surface, (255, 255, 255), (rx0, ry0), (px_e, py_e), 4)
+                        pygame.draw.circle(self.surface, ucol, (px_e, py_e), 8)
+                        pygame.draw.circle(self.surface, (255, 255, 255), (px_e, py_e), 4)
+
+        # 3. Draw all HD-icon nodes (clicking SELECTS node; confirm via sidebar button to prevent accidental buys!)
         self.hovered_skill_id = None
         for nid, node in SKILL_TREE.items():
             nx, ny = node_xy(node["pos"])
@@ -1418,13 +1699,37 @@ class HUD:
             rad = max(10, int(base_r * min(1.18, max(0.76, self.skill_zoom))))
             hit_r = pygame.Rect(nx - rad - 4, ny - rad - 4, (rad + 4) * 2, (rad + 4) * 2)
             hov = canvas.collidepoint(mouse_pos) and hit_r.collidepoint(mouse_pos)
+            is_sel = (nid == self.selected_skill_id)
             if hov:
                 self.hovered_skill_id = nid
 
-            icons.draw_skill_node_icon(self.surface, node, nx, ny, rad, col, is_un, can_buy, hov)
+            icons.draw_skill_node_icon(self.surface, node, nx, ny, rad, col, is_un, can_buy, hov or is_sel)
+            if is_sel:
+                pulse_r = rad + 6 + int(3 * math.sin(self.ui_time * 7.0))
+                pygame.draw.circle(self.surface, (255, 255, 255), (nx, ny), pulse_r, 2)
+                pygame.draw.circle(self.surface, col, (nx, ny), pulse_r + 3, 1)
 
-            if can_buy and aeth >= node["cost"] and canvas.collidepoint(nx, ny):
-                self.buttons.append((hit_r, "buy_skill", nid))
+            if canvas.collidepoint(nx, ny):
+                self.buttons.append((hit_r, "select_skill", nid))
+
+        # 3B. Constellation Unlock Radial Shockwave & Starburst VFX on newly unlocked node!
+        if sua is not None and sua["nid"] in SKILL_TREE:
+            ux, uy = node_xy(SKILL_TREE[sua["nid"]]["pos"])
+            prog = min(1.0, sua["t"] / sua["dur"])
+            ucol = sua["col"]
+            if prog >= 0.25:
+                bp = (prog - 0.25) / 0.75
+                r1 = int(14 + bp * 76)
+                r2 = int(8 + bp * 48)
+                pygame.draw.circle(self.surface, ucol, (ux, uy), r1, 3)
+                pygame.draw.circle(self.surface, (255, 255, 255), (ux, uy), r2, 2)
+                for k in range(12):
+                    a = k * (math.tau / 12.0) + bp * 1.4
+                    sx1 = ux + int(math.cos(a) * (r2 * 0.7))
+                    sy1 = uy + int(math.sin(a) * (r2 * 0.7))
+                    sx2 = ux + int(math.cos(a) * (r1 + 8))
+                    sy2 = uy + int(math.sin(a) * (r1 + 8))
+                    pygame.draw.line(self.surface, config.UI_GOLD if k % 2 == 0 else ucol, (sx1, sy1), (sx2, sy2), 2)
 
         self.surface.set_clip(prev_clip)
 
@@ -1441,7 +1746,7 @@ class HUD:
             leg_x += bt.get_width() + 20
 
         # =====================================================================
-        # RIGHT SIDEBAR: LIVE PILOT ATTRIBUTES & HOVERED NODE INSPECTOR
+        # RIGHT SIDEBAR: LIVE PILOT ATTRIBUTES & SELECTED NODE INSPECTOR
         # =====================================================================
         sx, sy, sw = sidebar.x + 16, sidebar.y + 14, sidebar.w - 32
         self.surface.blit(self.f_h2.render("PILOT ATTRIBUTES", True, config.UI_GOLD), (sx, sy))
@@ -1482,32 +1787,31 @@ class HUD:
             ("Aether / EXP",  f"+{int(round((bon['gold_mul'] - 1.0) * 100))}% / +{int(round((bon['exp_mul'] - 1.0) * 100))}%", config.UI_VIOLET),
         ], cur_y)
 
-        # Bottom Hovered Node Inspector Box inside Sidebar
-        insp_h = max(92, sidebar.bottom - 14 - cur_y)
+        # Bottom Selected/Hovered Node Inspector + Explicit UNLOCK Confirm Button!
+        insp_h = max(108, sidebar.bottom - 12 - cur_y)
         insp = pygame.Rect(sx, cur_y, sw, insp_h)
-        if self.hovered_skill_id:
-            nd = SKILL_TREE[self.hovered_skill_id]
+        active_nid = self.selected_skill_id if self.selected_skill_id in SKILL_TREE else self.hovered_skill_id
+        if active_nid:
+            nd = SKILL_TREE[active_nid]
             bcol = branch_cols.get(nd["branch"], config.UI_CYAN)
-            is_un = self.hovered_skill_id in unlocked
+            is_un = active_nid in unlocked
             can_buy = (not is_un) and all(r in unlocked for r in nd["req"])
-            self._panel(insp, border_col=bcol, fill=(16, 22, 38, 245), radius=8)
-            icons.draw_skill_node_icon(self.surface, nd, insp.x + 30, insp.centery, 18, bcol, is_un, can_buy, False)
-            self.surface.blit(self.f_bold.render(nd["name"], True, bcol), (insp.x + 58, insp.y + 12))
-            self.surface.blit(self.f_small.render(nd["stat"], True, config.UI_TEXT), (insp.x + 58, insp.y + 34))
+            self._panel(insp, border_col=bcol, fill=(16, 22, 38, 248), radius=8)
+            icons.draw_skill_node_icon(self.surface, nd, insp.x + 28, insp.y + 30, 16, bcol, is_un, can_buy, False)
+            self.surface.blit(self.f_bold.render(nd["name"], True, bcol), (insp.x + 54, insp.y + 10))
+            self.surface.blit(self.f_small.render(nd["stat"], True, config.UI_TEXT), (insp.x + 54, insp.y + 30))
+            btn_r = pygame.Rect(insp.x + 12, insp.bottom - 38, insp.w - 24, 30)
             if is_un:
-                st_txt, st_col = "UNLOCKED", config.UI_MINT
-            elif can_buy and aeth >= nd["cost"]:
-                st_txt, st_col = f"CLICK TO UNLOCK  ({nd['cost']} AETH)", config.UI_GOLD
+                self._button(btn_r, "UNLOCKED", "noop", None, config.UI_MINT, mouse_pos, disabled=True)
             elif can_buy:
-                st_txt, st_col = f"NEED {nd['cost']} AETHERIUM", config.UI_CRIMSON
+                self._button(btn_r, f"UNLOCK NODE  ({nd['cost']} AETH)", "buy_skill", active_nid, config.UI_GOLD, mouse_pos, disabled=(aeth < nd["cost"]))
             else:
-                st_txt, st_col = f"LOCKED  ({nd['cost']} AETH)", config.UI_MUTED
-            self.surface.blit(self.f_small.render(st_txt, True, st_col), (insp.x + 58, insp.y + 56))
+                self._button(btn_r, f"REQUIRES PARENT  ({nd['cost']} AETH)", "noop", None, config.UI_MUTED, mouse_pos, disabled=True)
         else:
             self._panel(insp, border_col=(42, 54, 84), fill=(12, 16, 30, 220), radius=8)
-            self.surface.blit(self.f_bold.render("HOVER A NODE", True, config.UI_CYAN), (insp.x + 14, insp.y + 18))
-            self.surface.blit(self.f_small.render("Inspect bonuses & click glowing", True, config.UI_MUTED), (insp.x + 14, insp.y + 42))
-            self.surface.blit(self.f_small.render("nodes to upgrade your pilot.", True, config.UI_MUTED), (insp.x + 14, insp.y + 60))
+            self.surface.blit(self.f_bold.render("SELECT A NODE", True, config.UI_CYAN), (insp.x + 14, insp.y + 18))
+            self.surface.blit(self.f_small.render("Click any node to inspect, then", True, config.UI_MUTED), (insp.x + 14, insp.y + 42))
+            self.surface.blit(self.f_small.render("press UNLOCK NODE to upgrade.", True, config.UI_MUTED), (insp.x + 14, insp.y + 60))
 
     def _draw_armory(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
         """24-Relic Vault with Custom Vector Icons, Rarity Borders & Slot Tabs!"""
@@ -1983,6 +2287,24 @@ class HUD:
             for rad, alpha in [(290, 180), (235, 115), (185, 50), (145, 0)]:
                 pygame.draw.circle(fog, (4, 5, 12, alpha), (int(px_s), int(py_s)), rad)
             self.surface.blit(fog, (0, 0))
+
+        # Multiplayer P1-P4 Floating Locator Badges so players never lose track of their ship in chaos!
+        allies = getattr(world, "coop_allies", [])
+        if allies:
+            slot_ui = (config.UI_CYAN, config.UI_MINT, config.UI_GOLD, config.UI_CRIMSON)
+            px_s, py_s = cam.world_to_screen(p.x, p.y + 38.0)
+            p1_t = self.f_small.render("P1", True, (8, 12, 22))
+            p1_r = pygame.Rect(int(px_s - 13), int(py_s - 9), 26, 18)
+            pygame.draw.rect(self.surface, slot_ui[0], p1_r, border_radius=6)
+            self.surface.blit(p1_t, p1_t.get_rect(center=p1_r.center))
+            for ai, al in enumerate(allies):
+                ax_s, ay_s = cam.world_to_screen(al.x, al.y + 36.0)
+                if -40 < ax_s < self.width + 40 and -40 < ay_s < self.height + 40:
+                    acol = slot_ui[(ai + 1) % len(slot_ui)]
+                    at = self.f_small.render(f"P{ai + 2}", True, (8, 12, 22))
+                    ar = pygame.Rect(int(ax_s - 13), int(ay_s - 9), 26, 18)
+                    pygame.draw.rect(self.surface, acol, ar, border_radius=6)
+                    self.surface.blit(at, at.get_rect(center=ar.center))
 
         # Floating damage numbers
         for ft in world.texts:
@@ -2557,9 +2879,12 @@ class HUD:
         dim.fill((4, 7, 14, 195))
         self.surface.blit(dim, (0, 0))
 
-        rect = pygame.Rect(self.width // 2 - 270, self.height // 2 - 258, 540, 516)
+        coop_n = max(1, int(getattr(world, "coop_players", 1)))
+        is_coop_rank = coop_n > 1 and (getattr(world, "sovereign_hunt_mode", False) or world.endless_mode)
+        w_box = 860 if is_coop_rank else 540
+        rect = pygame.Rect(self.width // 2 - w_box // 2, self.height // 2 - 262, w_box, 524)
         col = config.UI_GOLD if world.run_victory else config.UI_CRIMSON
-        self._panel(rect, border_col=col, fill=(12, 16, 28, 246), radius=14)
+        self._panel(rect, border_col=col, fill=(12, 16, 28, 248), radius=14)
 
         is_hunt = getattr(world, "sovereign_hunt_mode", False)
         if is_hunt:
@@ -2590,19 +2915,60 @@ class HUD:
             ("STARLIGHT CORES",  f"+{world.cores_earned}", config.UI_VIOLET),
             ("SOVEREIGN SHARDS", f"+{getattr(world, 'shards_earned', 0)}", (255, 92, 188)),
         ]
+        stat_left = rect.x + 32 if is_coop_rank else rect.x + 54
+        stat_right = (rect.x + 410) if is_coop_rank else (rect.right - 54)
         for i, (k, v, sc) in enumerate(stats):
-            y = rect.y + 100 + i * 32
-            self.surface.blit(self.f_bold.render(k, True, config.UI_MUTED), (rect.x + 54, y))
+            y = rect.y + 102 + i * 32
+            self.surface.blit(self.f_bold.render(k, True, config.UI_MUTED), (stat_left, y))
             vs = self.f_h2.render(v, True, sc)
-            self.surface.blit(vs, (rect.right - 54 - vs.get_width(), y - 2))
+            self.surface.blit(vs, (stat_right - vs.get_width(), y - 2))
+
+        if is_coop_rank:
+            panel_r = pygame.Rect(rect.x + 432, rect.y + 96, rect.w - 460, 290)
+            self._panel(panel_r, border_col=config.UI_GOLD, fill=(10, 14, 24, 236), radius=10)
+            self.surface.blit(self.f_bold.render("SQUAD RANKING & MVP", True, config.UI_GOLD), (panel_r.x + 14, panel_r.y + 10))
+            slot_cols = (config.UI_CYAN, config.UI_MINT, config.UI_GOLD, config.UI_CRIMSON)
+            p1_name = str(world.save_data.get("profile", {}).get("callsign", "PILOT-01"))[:10]
+            base_score = max(100, world.score)
+            base_kills = max(1, world.kills)
+            awards = ["BOSS SLAYER", "SHARPSHOOTER", "VANGUARD", "WINGMAN"]
+            roster = [{"slot": 1, "name": p1_name, "score": base_score, "kills": base_kills, "award": awards[0]}]
+            for pi in range(2, coop_n + 1):
+                frac = max(0.45, 0.92 - (pi - 2) * 0.14)
+                roster.append({
+                    "slot": pi, "name": f"WING-{pi:02d}",
+                    "score": int(base_score * frac),
+                    "kills": max(1, int(base_kills * frac)),
+                    "award": awards[(pi - 1) % len(awards)],
+                })
+            roster.sort(key=lambda r_it: r_it["score"], reverse=True)
+            for idx, entry in enumerate(roster):
+                ry = panel_r.y + 42 + idx * 60
+                rr = pygame.Rect(panel_r.x + 12, ry, panel_r.w - 24, 52)
+                scol = slot_cols[(entry["slot"] - 1) % 4]
+                is_mvp = (idx == 0)
+                pygame.draw.rect(self.surface, (24, 28, 44) if is_mvp else (14, 20, 34), rr, border_radius=8)
+                pygame.draw.rect(self.surface, config.UI_GOLD if is_mvp else scol, rr, 2 if is_mvp else 1, border_radius=8)
+                if is_mvp:
+                    cx_c, cy_c = rr.x + 22, rr.centery
+                    crown = [(cx_c - 9, cy_c + 6), (cx_c - 10, cy_c - 4), (cx_c - 4, cy_c + 1), (cx_c, cy_c - 7), (cx_c + 4, cy_c + 1), (cx_c + 10, cy_c - 4), (cx_c + 9, cy_c + 6)]
+                    pygame.draw.polygon(self.surface, config.UI_GOLD, crown)
+                else:
+                    rn = self.f_h2.render(f"#{idx + 1}", True, scol)
+                    self.surface.blit(rn, rn.get_rect(center=(rr.x + 22, rr.centery)))
+                tag = f"P{entry['slot']} {entry['name']}" + ("  [MVP]" if is_mvp else "")
+                self.surface.blit(self.f_bold.render(tag, True, config.UI_GOLD if is_mvp else scol), (rr.x + 42, rr.y + 8))
+                self.surface.blit(self.f_small.render(entry["award"], True, config.UI_MUTED), (rr.x + 42, rr.y + 29))
+                ks = self.f_bold.render(f"{entry['kills']}K  |  {entry['score']:,}", True, config.UI_TEXT)
+                self.surface.blit(ks, (rr.right - ks.get_width() - 12, rr.y + 17))
 
         if world.newly_unlocked_achievements:
             ach_txt = "ACHIEVEMENTS UNLOCKED:  " + ", ".join(world.newly_unlocked_achievements[:3])
             at = self.f_small.render(ach_txt, True, config.UI_GOLD)
-            self.surface.blit(at, at.get_rect(center=(rect.centerx, rect.y + 344)))
+            self.surface.blit(at, at.get_rect(center=(rect.centerx, rect.bottom - 104)))
         if world.ai_report:
             rep = self.f_small.render(f"ARCHIVIST AI: {world.ai_report}", True, config.UI_ORANGE)
-            self.surface.blit(rep, rep.get_rect(center=(rect.centerx, rect.y + 370)))
+            self.surface.blit(rep, rep.get_rect(center=(rect.centerx, rect.bottom - 82)))
 
         self._button(pygame.Rect(rect.x + 36, rect.bottom - 62, 218, 40), "ANCHORAGE", "return_hub", None, config.UI_GOLD, mouse_pos)
         if is_hunt:
@@ -2613,3 +2979,271 @@ class HUD:
             self._button(pygame.Rect(rect.right - 254, rect.bottom - 62, 218, 40), "RETRY DAILY", "launch_daily", None, config.UI_GOLD, mouse_pos)
         else:
             self._button(pygame.Rect(rect.right - 254, rect.bottom - 62, 218, 40), "DEPLOY AGAIN", "retry_sector", world.sector["id"], config.UI_CYAN, mouse_pos)
+
+    # -----------------------------------------------------------------------
+    # 9. ICON-FIRST PVP ARENA SETUP MODAL & LIVE PVP HUD
+    # -----------------------------------------------------------------------
+    def _draw_pvp_rule_icon(self, kind: str, cx: int, cy: int, col: tuple[int, int, int]) -> None:
+        if kind == "rounds":
+            pygame.draw.line(self.surface, col, (cx - 7, cy - 7), (cx + 7, cy + 7), 2)
+            pygame.draw.line(self.surface, col, (cx + 7, cy - 7), (cx - 7, cy + 7), 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), 4, 1)
+        elif kind == "ban":
+            pygame.draw.circle(self.surface, col, (cx, cy), 8, 2)
+            pygame.draw.line(self.surface, col, (cx - 6, cy - 6), (cx + 6, cy + 6), 2)
+        elif kind == "clock":
+            pygame.draw.circle(self.surface, col, (cx, cy), 8, 2)
+            pygame.draw.line(self.surface, col, (cx, cy), (cx, cy - 5), 2)
+            pygame.draw.line(self.surface, col, (cx, cy), (cx + 4, cy + 2), 2)
+        elif kind == "room":
+            pygame.draw.rect(self.surface, col, (cx - 8, cy - 6, 16, 12), 2, border_radius=2)
+            pygame.draw.rect(self.surface, col, (cx - 2, cy - 2, 4, 4))
+        elif kind == "open":
+            pygame.draw.circle(self.surface, col, (cx, cy), 8, 1)
+            for ang in (0, 1.57, 3.14, 4.71):
+                pygame.draw.circle(self.surface, col, (cx + int(math.cos(ang) * 8), cy + int(math.sin(ang) * 8)), 2)
+        elif kind == "net":
+            pygame.draw.circle(self.surface, col, (cx - 5, cy + 3), 3, 2)
+            pygame.draw.circle(self.surface, col, (cx + 5, cy + 3), 3, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy - 5), 3, 2)
+            pygame.draw.line(self.surface, col, (cx - 3, cy + 1), (cx - 1, cy - 3), 1)
+            pygame.draw.line(self.surface, col, (cx + 3, cy + 1), (cx + 1, cy - 3), 1)
+
+    def _draw_pvp_modal(
+        self,
+        cfg: object,
+        net: object | None,
+        ban_brush: bool,
+        editing_ip: bool,
+        save_data: dict,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        from src.game.pvp import pvp_module_level_for_round
+
+        rect = self._modal_frame("PVP ARENA", "pvp_arena", config.UI_CYAN, save_data, mouse_pos)
+
+        # TOP ICON-FIRST RULE STRIP (Team Size 1v1/2v2/3v3, Rounds, Bans, Timer, Arena)
+        ry = rect.y + 74
+        ts = int(getattr(cfg, "team_size", 1))
+        toggles = [
+            (pygame.Rect(rect.x + 22, ry, 92, 42), "rounds", f"{ts}v{ts}", "pvp_cycle_team_size", config.UI_VIOLET),
+            (pygame.Rect(rect.x + 120, ry, 108, 42), "rounds", f"BO{cfg.max_rounds}", "pvp_cycle_rounds", config.UI_GOLD),
+            (pygame.Rect(rect.x + 234, ry, 102, 42), "ban", "BAN" if cfg.bans_enabled else "NO BAN", "pvp_toggle_bans", config.UI_CRIMSON if cfg.bans_enabled else config.UI_MUTED),
+            (pygame.Rect(rect.x + 342, ry, 92, 42), "clock", f"{cfg.time_limit}s" if cfg.time_limit > 0 else "INF", "pvp_cycle_timer", config.UI_CYAN),
+            (pygame.Rect(rect.x + 440, ry, 98, 42), "room" if cfg.bounded_room else "open", "ROOM" if cfg.bounded_room else "OPEN", "pvp_toggle_arena", config.UI_MINT),
+        ]
+        for tr, ik, lbl, act, col in toggles:
+            hov = tr.collidepoint(mouse_pos)
+            pygame.draw.rect(self.surface, (20, 30, 48) if hov else (13, 19, 34), tr, border_radius=9)
+            pygame.draw.rect(self.surface, col if hov else (62, 82, 118), tr, 2 if hov else 1, border_radius=9)
+            self._draw_pvp_rule_icon(ik, tr.x + 20, tr.centery, col)
+            self.surface.blit(self.f_bold.render(lbl, True, col), (tr.x + 36, tr.centery - 8))
+            self.buttons.append((tr, act, None))
+
+        # Net Mode Pills (BOT / HOST / JOIN) + Compact IP Pill
+        for mi, (mkey, mcol) in enumerate([("BOT", config.UI_MINT), ("HOST", config.UI_GOLD), ("JOIN", config.UI_CYAN)]):
+            mr = pygame.Rect(rect.x + 548 + mi * 78, ry, 72, 42)
+            actv = (cfg.mode == mkey)
+            pygame.draw.rect(self.surface, (24, 38, 60) if actv else (13, 19, 34), mr, border_radius=9)
+            pygame.draw.rect(self.surface, mcol if actv else (54, 68, 96), mr, 2 if actv else 1, border_radius=9)
+            self._draw_pvp_rule_icon("net", mr.x + 15, mr.centery, mcol if actv else config.UI_MUTED)
+            self.surface.blit(self.f_bold.render(mkey, True, mcol if actv else config.UI_TEXT), (mr.x + 28, mr.centery - 8))
+            self.buttons.append((mr, "pvp_set_mode", mkey))
+
+        ip_r = pygame.Rect(rect.x + 788, ry, 186, 42)
+        ip_str = (cfg.join_ip + ("_" if editing_ip else "")) if cfg.mode == "JOIN" else (getattr(net, "local_ip", "127.0.0.1") if cfg.mode == "HOST" else "AI DUEL")
+        pygame.draw.rect(self.surface, (18, 28, 46) if editing_ip else (12, 17, 30), ip_r, border_radius=9)
+        pygame.draw.rect(self.surface, config.UI_GOLD if editing_ip else (56, 74, 108), ip_r, 2 if editing_ip else 1, border_radius=9)
+        ips = self.f_small.render(ip_str, True, config.UI_CYAN if cfg.mode != "BOT" else config.UI_MUTED)
+        self.surface.blit(ips, ips.get_rect(center=ip_r.center))
+        if cfg.mode == "JOIN":
+            self.buttons.append((ip_r, "pvp_edit_ip", None))
+
+        # PICK / BAN BRUSH TOGGLE + ROUND LEVEL RAMP PIPS
+        sub_y = ry + 52
+        if cfg.bans_enabled:
+            br_r = pygame.Rect(rect.x + 22, sub_y, 176, 30)
+            bcol = config.UI_CRIMSON if ban_brush else config.UI_CYAN
+            pygame.draw.rect(self.surface, (36, 16, 26) if ban_brush else (14, 28, 44), br_r, border_radius=8)
+            pygame.draw.rect(self.surface, bcol, br_r, 2, border_radius=8)
+            blbl = "BAN BRUSH" if ban_brush else "PICK (MAX 5)"
+            bs = self.f_small.render(blbl, True, bcol)
+            self.surface.blit(bs, bs.get_rect(center=br_r.center))
+            self.buttons.append((br_r, "pvp_toggle_brush", None))
+
+        ramp_x = rect.x + 216
+        for r_i in range(1, cfg.max_rounds + 1):
+            lv = pvp_module_level_for_round(r_i, cfg.max_rounds)
+            pr = pygame.Rect(ramp_x + (r_i - 1) * 76, sub_y, 68, 30)
+            is_fin = (r_i == cfg.max_rounds)
+            pcol = config.UI_GOLD if is_fin else config.UI_CYAN
+            pygame.draw.rect(self.surface, (14, 20, 34), pr, border_radius=7)
+            pygame.draw.rect(self.surface, pcol, pr, 2 if is_fin else 1, border_radius=7)
+            rs = self.f_small.render(f"R{r_i}:L{lv}" + ("*" if is_fin else ""), True, pcol)
+            self.surface.blit(rs, rs.get_rect(center=pr.center))
+
+        # CENTER 5x4 ICON-FIRST MODULE GRID (PURE ICONS + SLOT/BAN BADGES)
+        all_mods = [u for u in UPGRADES.values() if u.get("kind") in ("weapon", "passive")][:20]
+        gw, gh, gap = 178, 66, 12
+        gx0 = rect.x + 22
+        gy0 = sub_y + 42
+        hovered_mod = None
+        for idx, upg in enumerate(all_mods):
+            col_i, row_i = idx % 5, idx // 5
+            mr = pygame.Rect(gx0 + col_i * (gw + gap), gy0 + row_i * (gh + gap), gw, gh)
+            uid = upg["id"]
+            is_banned = cfg.bans_enabled and (uid in cfg.banned_modules)
+            is_picked = uid in cfg.p1_modules
+            hov = mr.collidepoint(mouse_pos)
+            mcol = config.UI_CRIMSON if is_banned else (config.UI_GOLD if is_picked else (config.UI_CYAN if upg["kind"] == "weapon" else config.UI_MINT))
+            bg = (36, 14, 22) if is_banned else ((22, 36, 56) if is_picked else ((18, 26, 44) if hov else (12, 16, 28)))
+            pygame.draw.rect(self.surface, bg, mr, border_radius=10)
+            pygame.draw.rect(self.surface, mcol if (is_picked or is_banned or hov) else (48, 60, 88), mr, 2 if (is_picked or is_banned) else 1, border_radius=10)
+            icons.draw_upgrade_icon(self.surface, uid, mr.x + 30, mr.centery, 17, mcol if not is_banned else (150, 62, 78))
+            nm = upg["name"][:13]
+            self.surface.blit(self.f_small.render(nm, True, mcol if (is_picked or is_banned) else config.UI_TEXT), (mr.x + 56, mr.y + 16))
+            tag_s = "X" if is_banned else (f"#{cfg.p1_modules.index(uid) + 1}" if is_picked else upg["kind"][:3].upper())
+            self.surface.blit(self.f_small.render(tag_s, True, mcol if (is_picked or is_banned) else config.UI_MUTED), (mr.x + 56, mr.y + 36))
+            if is_banned:
+                pygame.draw.line(self.surface, config.UI_CRIMSON, (mr.x + 14, mr.y + 14), (mr.x + 46, mr.bottom - 14), 3)
+                pygame.draw.line(self.surface, config.UI_CRIMSON, (mr.x + 46, mr.y + 14), (mr.x + 14, mr.bottom - 14), 3)
+            self.buttons.append((mr, "pvp_click_mod", uid))
+            if hov:
+                hovered_mod = upg
+
+        # BOTTOM 5-SLOT ICON LOADOUT BAR + DEPLOY BUTTON
+        bot_y = rect.bottom - 76
+        for si in range(5):
+            sr = pygame.Rect(rect.x + 22 + si * 64, bot_y, 54, 54)
+            has_m = si < len(cfg.p1_modules)
+            pygame.draw.rect(self.surface, (18, 28, 46) if has_m else (10, 14, 24), sr, border_radius=10)
+            pygame.draw.rect(self.surface, config.UI_GOLD if has_m else (52, 66, 94), sr, 2 if has_m else 1, border_radius=10)
+            if has_m:
+                icons.draw_upgrade_icon(self.surface, cfg.p1_modules[si], sr.centerx, sr.centery, 17, config.UI_GOLD)
+            else:
+                ns = self.f_small.render(str(si + 1), True, (68, 82, 110))
+                self.surface.blit(ns, ns.get_rect(center=sr.center))
+
+        if hovered_mod is not None:
+            hs = self.f_small.render(f"{hovered_mod['name']}: {hovered_mod['short'][:46]}", True, config.UI_CYAN)
+            self.surface.blit(hs, (rect.x + 356, bot_y + 18))
+        else:
+            st_txt = getattr(net, "status_text", "SOLO VS ACE BOT") if net else "SOLO VS ACE BOT"
+            self.surface.blit(self.f_small.render(st_txt, True, config.UI_MUTED), (rect.x + 356, bot_y + 18))
+
+        self._button(pygame.Rect(rect.right - 230, bot_y + 6, 208, 44), "DEPLOY PVP", "launch_pvp", None, config.UI_GOLD, mouse_pos)
+
+    def draw_pvp_hud(self, pvp_world: object, cam: Camera, mouse_pos: tuple[int, int]) -> None:
+        from src.game.pvp import pvp_module_level_for_round
+
+        self.clear()
+        p1, p2 = pvp_world.p1, pvp_world.p2
+        if p1 is None or p2 is None:
+            return
+
+        for ft in pvp_world.texts:
+            fx, fy = cam.world_to_screen(ft.x, ft.y)
+            fs = self.f_bold.render(ft.text, True, ft.col)
+            self.surface.blit(fs, fs.get_rect(center=(int(fx), int(fy))))
+
+        cx = self.width // 2
+        sb = pygame.Rect(cx - 210, 14, 420, 56)
+        self._panel(sb, border_col=config.UI_CYAN, fill=(8, 14, 26, 224), radius=12)
+        icons.draw_ship_preview(self.surface, sb.x + 34, sb.centery, 0.56, p1.ship_id, p1.parts, False, p1.paint_id, p1.skin_id)
+        icons.draw_ship_preview(self.surface, sb.right - 34, sb.centery, 0.56, p2.ship_id, p2.parts, False, p2.paint_id, p2.skin_id)
+        sc_s = self.f_h1.render(f"{pvp_world.scores[0]}  :  {pvp_world.scores[1]}", True, config.UI_GOLD)
+        self.surface.blit(sc_s, sc_s.get_rect(center=(cx, sb.y + 22)))
+        lv_now = pvp_module_level_for_round(pvp_world.round_num, pvp_world.cfg.max_rounds)
+        t_str = f"{int(pvp_world.round_timer)}s" if pvp_world.cfg.time_limit > 0 else "INF"
+        sub_s = self.f_small.render(f"R{pvp_world.round_num}/{pvp_world.cfg.max_rounds}  |  LV {lv_now}  |  {t_str}", True, config.UI_CYAN)
+        self.surface.blit(sub_s, sub_s.get_rect(center=(cx, sb.bottom - 13)))
+
+        for f, is_left, col in ((p1, True, config.UI_CYAN), (p2, False, config.UI_CRIMSON)):
+            bx = 18 if is_left else (self.width - 258)
+            pr = pygame.Rect(bx, 16, 240, 74)
+            self._panel(pr, border_col=col, fill=(8, 14, 26, 218), radius=10)
+            self.surface.blit(self.f_bold.render(f.name, True, col), (pr.x + 12, pr.y + 8))
+            hp_s = self.f_small.render(f"{int(f.hp)}/{int(f.max_hp)}", True, config.UI_TEXT)
+            self.surface.blit(hp_s, (pr.right - hp_s.get_width() - 12, pr.y + 10))
+            bar_r = pygame.Rect(pr.x + 12, pr.y + 29, 216, 10)
+            pygame.draw.rect(self.surface, (20, 28, 44), bar_r, border_radius=5)
+            fill_w = int(bar_r.w * max(0.0, min(1.0, f.hp / max(1.0, f.max_hp))))
+            if fill_w > 0:
+                pygame.draw.rect(self.surface, col, (bar_r.x, bar_r.y, fill_w, bar_r.h), border_radius=5)
+            for si in range(min(5, f.shield)):
+                pygame.draw.circle(self.surface, config.UI_GOLD, (pr.x + 18 + si * 12, pr.y + 56), 4)
+            for mi, mid in enumerate(list(f.modules.keys())[:5]):
+                icons.draw_upgrade_icon(self.surface, mid, pr.right - 20 - mi * 26, pr.y + 56, 10, col)
+
+        if pvp_world.banner_timer > 0.0 and pvp_world.banner_text:
+            bs = self.f_h2.render(pvp_world.banner_text, True, pvp_world.banner_col)
+            br = pygame.Rect(cx - bs.get_width() // 2 - 24, 86, bs.get_width() + 48, 38)
+            self._panel(br, border_col=pvp_world.banner_col, fill=(10, 14, 26, 232), radius=12)
+            self.surface.blit(bs, bs.get_rect(center=br.center))
+
+        if pvp_world.match_over:
+            # Winner Celebration Cinematic Backdrop (Golden Sunbeams + Hovering Champion Ship + Rising Sparks)
+            dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+            dim.fill((5, 8, 18, 206))
+            win_f = p1 if pvp_world.match_winner == 1 else p2
+            for rk in range(16):
+                ra = self.ui_time * 0.55 + rk * (math.tau / 16.0)
+                ex = cx + int(math.cos(ra) * 520)
+                ey = self.height // 2 - 140 + int(math.sin(ra) * 520)
+                pygame.draw.line(dim, (255, 208, 72, 34 if rk % 2 == 0 else 18), (cx, self.height // 2 - 140), (ex, ey), 10)
+            for sk in range(18):
+                sx_c = (sk * 79 + int(self.ui_time * (28 + (sk % 4) * 14))) % self.width
+                sy_c = int((self.height - ((sk * 113 + int(self.ui_time * (65 + (sk % 5) * 18))) % self.height)))
+                sc_c = config.UI_GOLD if sk % 2 == 0 else config.UI_CYAN
+                pygame.draw.circle(dim, (*sc_c[:3], 175), (sx_c, sy_c), 3)
+            self.surface.blit(dim, (0, 0))
+
+            bob = int(math.sin(self.ui_time * 3.8) * 6)
+            pod_y = self.height // 2 - 246 + bob
+            pygame.draw.circle(self.surface, (255, 208, 72), (cx, pod_y), 52 + int(4 * math.sin(self.ui_time * 5.0)), 2)
+            icons.draw_ship_preview(self.surface, cx, pod_y, 2.05, win_f.ship_id, win_f.parts, False, win_f.paint_id, win_f.skin_id)
+
+            ov = pygame.Rect(cx - 290, self.height // 2 - 178, 580, 390)
+            self._panel(ov, border_col=config.UI_GOLD, fill=(10, 14, 26, 250), radius=14)
+            ts = int(getattr(pvp_world.cfg, "team_size", 1))
+            wname = p1.name if pvp_world.match_winner == 1 else p2.name
+            vt = self.f_h1.render(f"{wname} VICTORY  ({ts}v{ts})", True, config.UI_GOLD)
+            self.surface.blit(vt, vt.get_rect(center=(ov.centerx, ov.y + 30)))
+            vs = self.f_h2.render(f"{pvp_world.scores[0]}  -  {pvp_world.scores[1]}", True, config.UI_CYAN)
+            self.surface.blit(vs, vs.get_rect(center=(ov.centerx, ov.y + 62)))
+
+            tdmg = getattr(pvp_world, "total_dmg", [0.0, 0.0])
+            ttak = getattr(pvp_world, "total_taken", [0.0, 0.0])
+            thea = getattr(pvp_world, "total_healed", [0.0, 0.0])
+            thit = getattr(pvp_world, "total_hits", [0, 0])
+            ranked = [
+                (p1, 0, pvp_world.scores[0], int(tdmg[0]), int(ttak[0]), int(thea[0]), thit[0], config.UI_CYAN),
+                (p2, 1, pvp_world.scores[1], int(tdmg[1]), int(ttak[1]), int(thea[1]), thit[1], config.UI_CRIMSON),
+            ]
+            ranked.sort(key=lambda r_it: (r_it[2], r_it[3]), reverse=True)
+            for ri, (rf, _idx, rsc, rdmg, rtak, rhea, rht, rcol) in enumerate(ranked):
+                rr = pygame.Rect(ov.x + 22, ov.y + 88 + ri * 116, ov.w - 44, 104)
+                is_mvp = (ri == 0)
+                pygame.draw.rect(self.surface, (22, 28, 44) if is_mvp else (14, 18, 30), rr, border_radius=10)
+                pygame.draw.rect(self.surface, config.UI_GOLD if is_mvp else rcol, rr, 2 if is_mvp else 1, border_radius=10)
+                if is_mvp:
+                    cx_c, cy_c = rr.x + 24, rr.y + 28
+                    crown = [(cx_c - 9, cy_c + 6), (cx_c - 10, cy_c - 4), (cx_c - 4, cy_c + 1), (cx_c, cy_c - 7), (cx_c + 4, cy_c + 1), (cx_c + 10, cy_c - 4), (cx_c + 9, cy_c + 6)]
+                    pygame.draw.polygon(self.surface, config.UI_GOLD, crown)
+                else:
+                    r2 = self.f_h2.render("#2", True, rcol)
+                    self.surface.blit(r2, r2.get_rect(center=(rr.x + 24, rr.y + 28)))
+                self.surface.blit(self.f_bold.render(f"{rf.name}  {'[MVP]' if is_mvp else ''}", True, config.UI_GOLD if is_mvp else rcol), (rr.x + 48, rr.y + 10))
+                self.surface.blit(self.f_small.render(f"R:{rsc}  |  DMG:{rdmg:,}  |  TAKEN:{rtak:,}  |  HEAL:{rhea:,}  |  HITS:{rht}", True, config.UI_TEXT), (rr.x + 48, rr.y + 32))
+                # Show all equipped modules (icons + level) at bottom of each duelist card
+                for mi, (mid, mlv) in enumerate(list(rf.modules.items())[:5]):
+                    mx = rr.x + 48 + mi * 46
+                    my = rr.y + 74
+                    pygame.draw.circle(self.surface, (18, 26, 42), (mx, my), 16)
+                    pygame.draw.circle(self.surface, config.UI_GOLD if is_mvp else rcol, (mx, my), 16, 1)
+                    icons.draw_upgrade_icon(self.surface, mid, mx, my, 11, config.UI_GOLD if is_mvp else rcol)
+                    ls = self.f_small.render(f"L{mlv}", True, config.UI_TEXT)
+                    self.surface.blit(ls, (mx + 10, my + 6))
+
+            self._button(pygame.Rect(ov.x + 24, ov.bottom - 52, 240, 40), "REMATCH", "pvp_rematch", None, config.UI_CYAN, mouse_pos)
+            self._button(pygame.Rect(ov.right - 264, ov.bottom - 52, 240, 40), "ANCHORAGE", "return_hub", None, config.UI_GOLD, mouse_pos)

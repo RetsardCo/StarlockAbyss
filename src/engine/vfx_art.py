@@ -291,15 +291,20 @@ def draw_player_ship(
             hull_col = (min(0.95, 0.42 + hull_col[0] * 1.9), min(0.95, 0.42 + hull_col[1] * 1.9), min(0.98, 0.46 + hull_col[2] * 1.9))
     fill_alpha = 0.14 * alpha if is_wire else alpha
 
-    # PLAYER VS ENEMY VISUAL DISTINCTION: Crisp Under-Hull Tactical Floor Ring + Aim Chevron (P1-P4 Co-Op Ready)
+    # PLAYER VS ENEMY VISUAL DISTINCTION: Unmistakable P1-P4 Glow Aura + Rotating Corner Brackets + Aim Chevron
     slot_col = PLAYER_SLOT_COLORS[player_slot % len(PLAYER_SLOT_COLORS)]
-    ring_r = 28.5 * scale
-    r.glow.add_ring(x, y, ring_r, 1.9 * scale, slot_col, 0.44 * alpha, 24)
-    # Twin subtle tactical arc brackets + forward directional chevron
-    r.glow.add_ring(x, y, (ring_r + 4.5 * scale), 2.2 * scale, slot_col, 0.78 * alpha, 14, angle - 0.55, angle + 0.55)
-    r.glow.add_ring(x, y, (ring_r + 4.5 * scale), 1.6 * scale, slot_col, 0.42 * alpha, 14, angle + math.pi - 0.42, angle + math.pi + 0.42)
-    chev = _xf([(39.0, 0.0), (32.5, 5.2), (34.5, 0.0), (32.5, -5.2)], x, y, angle, scale)
-    r.glow.add_poly_fill(chev, slot_col, 0.90 * alpha)
+    ring_r = 30.0 * scale
+    pulse_a = 0.72 + 0.28 * math.sin(time_sec * 5.2 + player_slot)
+    # Soft outer locator aura + crisp tactical border ring
+    r.glow.add_ring(x, y, ring_r + 7.0 * scale, 3.4 * scale, slot_col, 0.24 * pulse_a * alpha, 28)
+    r.glow.add_ring(x, y, ring_r, 2.4 * scale, slot_col, 0.68 * alpha, 24)
+    # 4 rotating tactical corner brackets around the ship so players stand out in bullet-hell chaos
+    for bk in range(4):
+        ba = time_sec * 0.85 + bk * (math.pi * 0.5)
+        r.glow.add_ring(x, y, ring_r + 5.5 * scale, 2.4 * scale, slot_col, 0.84 * alpha, 8, ba - 0.24, ba + 0.24)
+    # Forward directional aim chevron
+    chev = _xf([(41.0, 0.0), (33.5, 5.8), (35.8, 0.0), (33.5, -5.8)], x, y, angle, scale)
+    r.glow.add_poly_fill(chev, slot_col, 0.94 * alpha)
 
     # Flowing plasma ribbon trail with white-hot core
     if trail_pts and len(trail_pts) >= 2:
@@ -818,3 +823,32 @@ def draw_enemy_projectile(r: Renderer2D, x: float, y: float, vx: float, vy: floa
         r.solid.add_poly_fill(dart, (0.14, 0.02, 0.05), 0.95)
         r.glow.add_poly_stroke(dart, 2.2, config.COL_ENEMY_BULLET, 1.0)
         r.glow.add_circle_fill(x, y, radius * 0.45, config.COL_ENEMY_CORE, 1.0, 6)
+
+
+def draw_bullet(
+    r: Renderer2D,
+    x: float,
+    y: float,
+    vx: float,
+    vy: float,
+    radius: float,
+    color: tuple[float, float, float],
+    friendly: bool = True,
+    kind: str = "bolt",
+) -> None:
+    """Crisp HDR neon plasma bolt / homing missile / rail slug renderer for Firing Range & PVP Arena."""
+    ang = math.atan2(vy, vx)
+    if kind == "rail":
+        tail_x = x - math.cos(ang) * (radius * 4.8)
+        tail_y = y - math.sin(ang) * (radius * 4.8)
+        r.glow.add_line(tail_x, tail_y, x, y, radius * 1.25, color, 0.95)
+        r.glow.add_line(tail_x, tail_y, x, y, radius * 0.45, (2.95, 2.95, 2.95), 0.95)
+    elif kind == "missile":
+        dart = _xf([(radius * 2.1, 0), (-radius * 1.3, radius * 0.95), (-radius * 0.7, 0), (-radius * 1.3, -radius * 0.95)], x, y, ang)
+        r.glow.add_poly_fill(dart, color, 0.92)
+        r.glow.add_circle_fill(x, y, radius * 0.45, (2.95, 2.95, 2.95), 0.95, 6)
+    else:
+        tail_x = x - math.cos(ang) * (radius * 2.8)
+        tail_y = y - math.sin(ang) * (radius * 2.8)
+        r.glow.add_line(tail_x, tail_y, x, y, radius * 1.1, color, 0.92)
+        r.glow.add_circle_fill(x, y, radius * 0.65, (2.95, 2.95, 2.95), 0.95, 8)
