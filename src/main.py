@@ -226,6 +226,7 @@ class StarlockAbyssApp:
                 modifiers=set(self.selected_modifiers),
                 coop_players=self.coop.player_count,
                 difficulty_idx=int(self.save_data.get("difficulty_idx", 0)),
+                coop_session=self.coop,
             )
             sq = self.coop.player_count
             sub = f"{sq}-PILOT CO-OP SQUAD DROP" if sq > 1 else "SOVEREIGN BOUNTY DROP"
@@ -240,6 +241,7 @@ class StarlockAbyssApp:
                 modifiers=set(self.selected_modifiers),
                 coop_players=self.coop.player_count,
                 difficulty_idx=int(self.save_data.get("difficulty_idx", 0)),
+                coop_session=self.coop,
             )
             sq = self.coop.player_count
             sub = f"{sq}-PILOT SQUAD  |  INFINITE LOOP 1" if sq > 1 else "INFINITE ABYSS  //  LOOP 1"

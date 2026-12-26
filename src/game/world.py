@@ -10,6 +10,7 @@ Features:
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import math
 import random
 
@@ -99,6 +100,23 @@ def _point_seg_dist(px: float, py: float, x0: float, y0: float, x1: float, y1: f
     return math.hypot(px - (x0 + t * vx), py - (y0 + t * vy))
 
 
+@dataclass
+class CoopAlly:
+    slot: int
+    name: str
+    ship_id: str = "vex_09"
+    x: float = 0.0
+    y: float = 0.0
+    vx: float = 0.0
+    vy: float = 0.0
+    angle: float = 0.0
+    hp: float = 200.0
+    max_hp: float = 200.0
+    fire_cd: float = 0.0
+    is_remote: bool = False
+    trail: list[tuple[float, float]] = field(default_factory=list)
+
+
 class GameWorld:
     def __init__(self, save_data: dict, sound: SoundEngine, cam: Camera, renderer: Renderer2D) -> None:
         self.save_data = save_data
@@ -170,6 +188,9 @@ class GameWorld:
         self.difficulty_idx: int = int(save_data.get("difficulty_idx", 0))
         self.active_modifiers: set[str] = set()
         self.coop_players: int = 1
+        self.coop_session: object | None = None
+        self.coop_allies: list[CoopAlly] = []
+        self._coop_net_send_t: float = 0.0
         self.sovereign_hunt_mode: bool = False
         self.hunt_stage: int = 0
         self.endless_loop: int = 1
@@ -282,6 +303,7 @@ class GameWorld:
         difficulty_idx: int | None = None,
         modifiers: set[str] | list[str] | None = None,
         coop_players: int = 1,
+        coop_session: object | None = None,
     ) -> None:
         self.attract_mode = False
         self.is_open_boss_arena = False
@@ -329,6 +351,9 @@ class GameWorld:
         self.difficulty_idx = int(self.save_data.get("difficulty_idx", 0)) if difficulty_idx is None else max(0, min(len(DIFFICULTY_TIERS) - 1, int(difficulty_idx)))
         self.active_modifiers = set(modifiers or ())
         self.coop_players = max(1, min(4, int(coop_players)))
+        self.coop_session = coop_session
+        self._coop_net_send_t = 0.0
+        self._spawn_coop_allies()
         self.daily_mode = daily_seed is not None
         self.daily_date = daily_date
         self.run_rank = "B"
@@ -391,9 +416,9 @@ class GameWorld:
         sec_idx = seed_val % len(SECTORS)
         self.start_run(sec_idx, ascension_heat=max(1, ascension_heat), daily_seed=seed_val, daily_date=today)
 
-    def start_sovereign_hunt(self, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None) -> None:
+    def start_sovereign_hunt(self, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None, coop_session: object | None = None) -> None:
         """Launch SOVEREIGN HUNT: All-Bosses gauntlet alternating Mini-Boss (Team Buffs) & Final Bosses (Major Buffs) for Sovereign Shards!"""
-        self.start_run(0, ascension_heat=0, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players)
+        self.start_run(0, ascension_heat=0, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players, coop_session=coop_session)
         self.sovereign_hunt_mode = True
         self.is_open_boss_arena = True
         self.hunt_stage = 0
@@ -423,9 +448,9 @@ class GameWorld:
             self.sound.play("cutscene_boom", 0.95)
             self._show_banner(self.cutscene_title, config.UI_ORANGE if is_mb else config.UI_CRIMSON, 2.4)
 
-    def start_endless(self, ascension_heat: int = 0, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None) -> None:
+    def start_endless(self, ascension_heat: int = 0, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None, coop_session: object | None = None) -> None:
         """Launch ENDLESS ABYSS: Infinite looping full run (Combat Room -> Vanguard Semi-Boss -> Loop-N Simultaneous Final Bosses) with all power intact!"""
-        self.start_run(0, ascension_heat=ascension_heat, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players)
+        self.start_run(0, ascension_heat=ascension_heat, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players, coop_session=coop_session)
         self.endless_mode = True
         self.is_open_boss_arena = True
         self.sector = dict(ENDLESS_SECTOR)
@@ -943,6 +968,7 @@ class GameWorld:
                 self.player.combo_mult = 1.0
 
         self._update_player(dt, move_x, move_y, mouse_world, firing, dash_pressed, ult_pressed)
+        self._update_coop_allies(dt, firing)
         self._update_subweapons(dt)
         self._update_status_and_beacons(dt)
         self._update_hazards(dt)
@@ -976,6 +1002,122 @@ class GameWorld:
         else:
             mw = (p.x + math.cos(orbit_a) * 100.0, p.y + math.sin(orbit_a) * 100.0)
         return dx, dy, mw, True, False, False
+
+    def _spawn_coop_allies(self) -> None:
+        self.coop_allies.clear()
+        if self.coop_players <= 1:
+            return
+        remote_peers = list(getattr(self.coop_session, "peers", [])) if self.coop_session is not None else []
+        fallback_ships = ["kestrel_iv", "bastion_vii", "solaris_ix"]
+        for idx in range(self.coop_players - 1):
+            slot = idx + 2
+            rp = remote_peers[idx] if idx < len(remote_peers) else None
+            ang = idx * (math.tau / max(1, self.coop_players - 1))
+            self.coop_allies.append(CoopAlly(
+                slot=slot,
+                name=str(rp.get("name", f"P{slot}")) if rp else f"WINGMAN-{slot}",
+                ship_id=str(rp.get("ship", fallback_ships[idx % len(fallback_ships)])) if rp else fallback_ships[idx % len(fallback_ships)],
+                x=self.player.x + math.cos(ang) * 95.0,
+                y=self.player.y + math.sin(ang) * 95.0,
+                is_remote=(rp is not None),
+            ))
+
+    def _update_coop_allies(self, dt: float, firing: bool) -> None:
+        if dt <= 0.0:
+            return
+        # 1. Stream local player state at 30 Hz + tick lossless reliable Co-Op events when networked
+        net = self.coop_session
+        remote_samples: dict[int, dict] = {}
+        if net is not None and getattr(net, "mode", "SOLO") in ("HOST", "CLIENT"):
+            if hasattr(net, "tick_reliable"):
+                net.tick_reliable()
+            self._coop_net_send_t += dt
+            if self._coop_net_send_t >= 0.033:
+                self._coop_net_send_t = 0.0
+                if hasattr(net, "send_player_state"):
+                    net.send_player_state(
+                        self.player.x, self.player.y, self.player.vx, self.player.vy,
+                        self.player.angle, self.player.hp, self.player.max_hp, bool(firing),
+                        ship_id=self.player.ship_id,
+                    )
+            if hasattr(net, "poll_reliable_events"):
+                for ev in net.poll_reliable_events():
+                    kind = ev.get("kind", "")
+                    if kind == "team_buff":
+                        self._show_banner(f"SQUAD SYNC: {ev.get('buff', 'TEAM BUFF')}", config.UI_MINT, 1.8)
+                    elif kind == "revive_ping":
+                        self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.25)
+                        self.texts.append(FloatingText(self.player.x, self.player.y + 34, "SQUAD REPAIR +25%", config.UI_MINT, 0.9, 0.9))
+            if hasattr(net, "sample_interpolated_peers"):
+                remote_samples = net.sample_interpolated_peers()
+                # Auto-add any newly joined remote peer slot
+                existing_slots = {al.slot for al in self.coop_allies}
+                for rslot, rsmp in remote_samples.items():
+                    if rslot not in existing_slots:
+                        self.coop_allies.append(CoopAlly(
+                            slot=rslot, name=str(rsmp.get("name", f"P{rslot}")),
+                            ship_id=str(rsmp.get("ship_id", "vex_09")),
+                            x=float(rsmp.get("x", self.player.x)), y=float(rsmp.get("y", self.player.y)),
+                            is_remote=True,
+                        ))
+
+        if not self.coop_allies:
+            return
+
+        # 2. Update each squadmate: interpolated remote peer OR smooth orbital AI wingman
+        targets = list(self.enemies) + self._all_bosses()
+        blend = 1.0 - math.exp(-dt * 22.0)
+        for idx, al in enumerate(self.coop_allies):
+            al.fire_cd = max(0.0, al.fire_cd - dt)
+            smp = remote_samples.get(al.slot)
+            if smp is not None:
+                al.is_remote = True
+                al.x += (float(smp.get("x", al.x)) - al.x) * blend
+                al.y += (float(smp.get("y", al.y)) - al.y) * blend
+                al.vx = float(smp.get("vx", al.vx))
+                al.vy = float(smp.get("vy", al.vy))
+                tgt_ang = float(smp.get("ang", al.angle))
+                diff_a = (tgt_ang - al.angle + math.pi) % math.tau - math.pi
+                al.angle += diff_a * blend
+                al.hp = float(smp.get("hp", al.hp))
+                al.max_hp = float(smp.get("max_hp", al.max_hp))
+                if smp.get("ship_id"):
+                    al.ship_id = str(smp["ship_id"])
+                if smp.get("fire") and al.fire_cd <= 0.0:
+                    al.fire_cd = 0.24
+                    spd = 780.0 * self.team_bullet_spd_mul
+                    self.bullets.append(Bullet(
+                        al.x + math.cos(al.angle) * 20.0, al.y + math.sin(al.angle) * 20.0,
+                        math.cos(al.angle) * spd, math.sin(al.angle) * spd,
+                        max(8.0, self.player.damage * 0.45), 5.0 * self.team_bullet_size_mul,
+                        1.4, True, config.COL_PLAYER_BOLT, "bolt",
+                    ))
+            else:
+                # Orbital AI Wingman support flight
+                orbit_a = self.time_sec * 1.15 + idx * (math.tau / max(1, len(self.coop_allies)))
+                tx = self.player.x + math.cos(orbit_a) * 105.0
+                ty = self.player.y + math.sin(orbit_a) * 105.0
+                al.vx = (tx - al.x) * 4.5
+                al.vy = (ty - al.y) * 4.5
+                al.x += al.vx * dt
+                al.y += al.vy * dt
+                tgt = min(targets, key=lambda e: math.hypot(e.x - al.x, e.y - al.y), default=None)
+                if tgt is not None:
+                    al.angle = math.atan2(tgt.y - al.y, tgt.x - al.x)
+                    if al.fire_cd <= 0.0 and math.hypot(tgt.x - al.x, tgt.y - al.y) < 580.0:
+                        al.fire_cd = 0.42
+                        spd = 740.0 * self.team_bullet_spd_mul
+                        self.bullets.append(Bullet(
+                            al.x + math.cos(al.angle) * 18.0, al.y + math.sin(al.angle) * 18.0,
+                            math.cos(al.angle) * spd, math.sin(al.angle) * spd,
+                            max(7.0, self.player.damage * 0.35), 4.8 * self.team_bullet_size_mul,
+                            1.3, True, config.COL_ALLY_DRONE, "bolt",
+                        ))
+                else:
+                    al.angle = math.atan2(al.vy, al.vx) if math.hypot(al.vx, al.vy) > 10.0 else self.player.angle
+            al.trail.append((al.x, al.y))
+            if len(al.trail) > 10:
+                al.trail.pop(0)
 
     def _update_player(
         self, dt: float, move_x: float, move_y: float,
@@ -4033,7 +4175,13 @@ class GameWorld:
                 rainbow_phase=b.rainbow_phase,
             )
 
-        # 8. Player Ship (+ Attachable Hollow Sovereign Exo-Rig Frame if intact)
+        # 8. Player Ship & Interpolated Co-Op Squadmates (+ Attachable Hollow Sovereign Exo-Rig Frame)
+        for al in self.coop_allies:
+            draw_player_ship(
+                r, al.x, al.y, al.angle, al.ship_id, {"hull": 1, "thrusters": 1, "weapons": 1, "core": 1}, t,
+                trail_pts=al.trail, shield_alpha=0.0, invuln=False,
+                paint_id="default", skin_id="standard", player_slot=(al.slot - 1) % 4, ghost_alpha=1.0,
+            )
         draw_player_ship(
             r, p.x, p.y, p.angle, p.ship_id, p.parts, t,
             trail_pts=p.trail, shield_alpha=(0.85 if p.shield > 0 else 0.0), invuln=(p.invuln > 0.0),
