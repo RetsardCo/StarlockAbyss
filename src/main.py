@@ -471,12 +471,14 @@ class SableOrreryApp:
         if not self.settings_open:
             self.renderer.particles.update(sim_dt)
 
-        # Sync OS cursor visibility: hide during active combat (replaced by V1 HDR target reticle)
+        # Sync OS cursor visibility: hide ONLY during active combat (always show on drafts, anomalies, mutators, pause, summary)
         show_reticle = (
             self.state == "COMBAT"
             and not self.settings_open
             and not self.world.run_over
             and self.world.pending_draft is None
+            and self.world.pending_anomaly is None
+            and self.world.pending_mutator is None
             and self.world.cutscene_timer <= 0.0
         )
         pygame.mouse.set_visible(not show_reticle)
@@ -503,7 +505,7 @@ class SableOrreryApp:
             self.hud.draw_combat(self.world, self.cam, mouse_pos)
 
         if self.settings_open:
-            self.hud.draw_settings(self.save_data, in_combat=(self.state == "COMBAT"), fullscreen=self.fullscreen, mouse_pos=mouse_pos)
+            self.hud.draw_settings(self.save_data, in_combat=(self.state == "COMBAT"), fullscreen=self.fullscreen, mouse_pos=mouse_pos, world=self.world if self.state == "COMBAT" else None)
 
         self.gl.finish_and_present(self.cam, self.hud.surface)
         pygame.display.flip()

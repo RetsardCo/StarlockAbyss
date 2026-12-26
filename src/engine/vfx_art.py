@@ -80,8 +80,18 @@ def draw_chamber_walls(
 
 
 # ===========================================================================
-# 2. SWIRLING ANIMATED BLACK HOLE WARP PORTAL (Replaces ugly flat teleporter!)
+# 2. SWIRLING ANIMATED WARP PORTALS (COLOR-CODED) + DISTINCT ECLIPSE ULT & PEDESTALS
 # ===========================================================================
+PORTAL_THEMES: dict[str, tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = {
+    "normal":     ((0.32, 1.85, 2.75), (0.85, 2.45, 2.85), (2.30, 2.75, 2.95)),
+    "treasure":   ((2.70, 1.95, 0.35), (2.85, 2.45, 0.95), (2.95, 2.75, 2.05)),
+    "anomaly":    ((1.85, 0.45, 2.85), (1.25, 0.95, 2.75), (2.65, 2.15, 2.95)),
+    "miniboss":   ((2.85, 1.05, 0.22), (2.85, 1.95, 0.48), (2.95, 2.55, 1.75)),
+    "boss":       ((2.75, 0.25, 0.52), (2.75, 1.35, 0.35), (2.95, 2.35, 1.95)),
+    "next_orbit": ((0.28, 2.75, 1.85), (2.85, 2.25, 0.55), (2.95, 2.95, 2.35)),
+}
+
+
 def draw_black_hole_portal(
     r: Renderer2D,
     x: float,
@@ -90,15 +100,20 @@ def draw_black_hole_portal(
     time_sec: float,
     is_boss: bool = False,
     emit_particles: bool = True,
+    theme: str | None = None,
 ) -> None:
-    """Renders a hypnotic swirling Black Hole Warp Portal with accretion spirals & event horizon."""
-    outer_col = (2.60, 0.38, 0.65) if is_boss else (1.45, 0.58, 2.65)
-    inner_col = (2.70, 1.85, 0.45) if is_boss else (0.55, 2.15, 2.65)
-    photon_col = (2.85, 2.45, 1.95)
+    """Renders a color-coded swirling Warp Portal with accretion spirals & event horizon."""
+    tkey = theme if (theme in PORTAL_THEMES) else ("boss" if is_boss else "normal")
+    outer_col, inner_col, photon_col = PORTAL_THEMES[tkey]
 
     # Outer gravitational lensing aura
     r.glow.add_ring(x, y, radius * 1.28, 7.5, outer_col, 0.28, 32)
-    r.glow.add_ring(x, y, radius * 1.05, 3.6, outer_col, 0.62, 32)
+    r.glow.add_ring(x, y, radius * 1.05, 3.6, outer_col, 0.65, 32)
+
+    # Next-Orbit Center Warp Gate gets a rotating geometric star-gate frame!
+    if tkey == "next_orbit":
+        r.glow.add_ring(x, y, radius * 1.38 + 4.0 * math.sin(time_sec * 4.5), 3.4, inner_col, 0.92, 6, time_sec * 0.9, time_sec * 0.9 + math.tau)
+        r.glow.add_ring(x, y, radius * 1.18, 2.6, outer_col, 0.85, 6, -time_sec * 1.2, -time_sec * 1.2 + math.tau)
 
     # 3 Counter-rotating glowing accretion spiral arcs
     for k in range(3):
@@ -117,10 +132,79 @@ def draw_black_hole_portal(
         dist = radius * random.uniform(1.15, 1.65)
         px = x + math.cos(ang) * dist
         py = y + math.sin(ang) * dist
-        # Spiral inward velocity (radial + tangential)
         vx = (-math.cos(ang) * 95.0 - math.sin(ang) * 85.0)
         vy = (-math.sin(ang) * 95.0 + math.cos(ang) * 85.0)
         r.particles.spawn(px, py, vx, vy, 9.0, 2.8, inner_col, 0.48, shape=3.0, drag=1.2, alpha=0.88)
+
+
+def draw_eclipse_singularity(
+    r: Renderer2D,
+    x: float,
+    y: float,
+    radius: float,
+    time_sec: float,
+    emit_particles: bool = True,
+) -> None:
+    """Distinct Shattered Eclipse Nova visual for Umbra IX's Ultimate (not a portal!)."""
+    mag_col = (2.85, 0.32, 1.75)
+    vio_col = (1.55, 0.42, 2.95)
+    hot_col = (2.95, 2.15, 2.85)
+
+    # Twin tilted diamond / star-burst eclipse blades rotating in opposite directions
+    r.glow.add_ring(x, y, radius * 1.42, 2.8, vio_col, 0.55, 4, time_sec * 2.6, time_sec * 2.6 + math.tau)
+    r.glow.add_ring(x, y, radius * 1.18, 3.6, mag_col, 0.85, 4, -time_sec * 3.4 + 0.78, -time_sec * 3.4 + 0.78 + math.tau)
+
+    # 8 jagged gravitational shear spokes radiating from the eclipse rim
+    for k in range(8):
+        ang = time_sec * 1.8 + k * (math.tau / 8.0)
+        r0 = radius * 0.48
+        r1 = radius * (1.28 + 0.18 * math.sin(time_sec * 9.0 + k))
+        r.glow_line(
+            x + math.cos(ang) * r0, y + math.sin(ang) * r0,
+            x + math.cos(ang) * r1, y + math.sin(ang) * r1,
+            2.6, mag_col if k % 2 == 0 else vio_col, 0.82,
+        )
+
+    # Pulsing crimson-violet core (luminous nova core instead of black portal hole)
+    pulse = 0.92 + 0.14 * math.sin(time_sec * 12.0)
+    r.solid.add_circle_fill(x, y, radius * 0.42 * pulse, (0.28, 0.04, 0.22), 0.95, 16)
+    r.glow.add_circle_fill(x, y, radius * 0.26 * pulse, hot_col, 0.95, 16)
+    r.glow.add_ring(x, y, radius * 0.56 * pulse, 3.8, mag_col, 0.96, 20)
+
+    if emit_particles and random.random() < 0.55:
+        ang = random.uniform(0.0, math.tau)
+        dist = radius * random.uniform(0.6, 1.55)
+        px = x + math.cos(ang) * dist
+        py = y + math.sin(ang) * dist
+        vx = -math.sin(ang) * 145.0 - math.cos(ang) * 55.0
+        vy = math.cos(ang) * 145.0 - math.sin(ang) * 55.0
+        r.particles.spawn(px, py, vx, vy, 7.5, 2.2, mag_col if random.random() < 0.5 else hot_col, 0.36, shape=2.0, drag=1.4, alpha=0.92)
+
+
+def draw_room_pedestal(
+    r: Renderer2D,
+    x: float,
+    y: float,
+    kind: str,
+    time_sec: float,
+    used: bool = False,
+) -> None:
+    """Renders an interactable Hull Evolution Mutator or Cosmic Anomaly pedestal inside the room."""
+    if used:
+        r.glow.add_ring(x, y, 26.0, 2.0, (0.35, 0.45, 0.60), 0.38, 6, 0.0, math.tau)
+        return
+    col = (2.85, 2.15, 0.45) if kind == "mutator" else (1.95, 0.55, 2.90)
+    accent = (0.55, 2.55, 2.85) if kind == "mutator" else (2.75, 1.45, 2.95)
+    pulse = 1.0 + 0.12 * math.sin(time_sec * 5.0)
+    # Outer interaction range indicator
+    r.glow.add_ring(x, y, 56.0 * pulse, 2.2, col, 0.45, 24)
+    # Rotating geometric altar prism
+    sides = 6 if kind == "mutator" else 5
+    r.solid.add_circle_fill(x, y, 24.0, (0.08, 0.10, 0.18), 0.95, sides)
+    r.glow.add_ring(x, y, 28.0, 3.6, col, 0.95, sides, time_sec * 1.4, time_sec * 1.4 + math.tau)
+    r.glow.add_ring(x, y, 16.0, 2.8, accent, 0.92, 4, -time_sec * 2.2, -time_sec * 2.2 + math.tau)
+    r.glow.add_circle_fill(x, y, 7.5 * pulse, (2.95, 2.85, 2.45), 0.96, 12)
+
 
 
 # ===========================================================================

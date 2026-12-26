@@ -729,22 +729,37 @@ HULL_MUTATORS: dict[str, dict] = {
 
 ANOMALY_SHRINES: list[dict] = [
     {
-        "id": "blood_catalyst", "title": "CRIMSON SINGULARITY ALTAR",
-        "desc": "Offer hull integrity to overcharge your weapons and draft luck.",
-        "accept_lbl": "SACRIFICE 20% MAX HP  ->  +35% DMG & +22% LUCK",
-        "decline_lbl": "LEAVE UNTOUCHED (+25 HP RESTORE)",
+        "id": "blood_catalyst",
+        "name": "CRIMSON SINGULARITY ALTAR",
+        "title": "CRIMSON SINGULARITY ALTAR",
+        "col": (255, 76, 118),
+        "desc": "Offer hull integrity to permanently overcharge your weapons and optics.",
+        "cost_text": "COST: -25% Current Hull HP",
+        "reward_text": "GAIN: +35% Weapon Dmg & +12% Crit",
+        "accept_lbl": "SACRIFICE 25% HP -> +35% DMG & +12% CRIT",
+        "decline_lbl": "HARVEST ENERGY (+35% HP & +35 AETHER)",
     },
     {
-        "id": "chrono_gamble", "title": "CHRONO-RIFT ORACLE",
-        "desc": "Shatter current shields to pull a bonus module draft and rerolls.",
-        "accept_lbl": "SHATTER SHIELDS  ->  +2 REROLLS & INSTANT DRAFT",
-        "decline_lbl": "SEAL THE RIFT (+1 START SHIELD)",
+        "id": "chrono_gamble",
+        "name": "CHRONO-RIFT ORACLE",
+        "title": "CHRONO-RIFT ORACLE",
+        "col": (72, 232, 255),
+        "desc": "Shatter active shields to accelerate thrusters, dash recharge, and pulse vent.",
+        "cost_text": "COST: Shatter All Active Shields",
+        "reward_text": "GAIN: +18% Spd, -25% Dash CD & +45% Vent",
+        "accept_lbl": "SHATTER SHIELDS -> +18% SPD & VENT",
+        "decline_lbl": "HARVEST ENERGY (+35% HP & +35 AETHER)",
     },
     {
-        "id": "void_forge", "title": "ARCHIVIST OVERCLOCK ANVIL",
-        "desc": "Unlock forbidden twin barrels while accelerating local hostiles.",
-        "accept_lbl": "+1 MULTISHOT & +15% ROF  (ENEMIES +15% FASTER)",
-        "decline_lbl": "SALVAGE CORE (+140 AETHERIUM)",
+        "id": "void_forge",
+        "name": "ARCHIVIST OVERCLOCK ANVIL",
+        "title": "ARCHIVIST OVERCLOCK ANVIL",
+        "col": (196, 120, 255),
+        "desc": "Etch forbidden twin barrels directly into your chassis at the cost of max hull.",
+        "cost_text": "COST: -25 Max Hull HP",
+        "reward_text": "GAIN: +1 Multishot Stream & +1 Pierce",
+        "accept_lbl": "SACRIFICE 25 MAX HP -> +1 STREAM & PIERCE",
+        "decline_lbl": "HARVEST ENERGY (+35% HP & +35 AETHER)",
     },
 ]
 
@@ -887,7 +902,7 @@ UPGRADES: dict[str, dict] = {
     "phase_thrusters":  {"id": "phase_thrusters",  "name": "PHASE THRUSTERS",  "kind": "passive",  "max_lv": 5, "short": "+10% Spd -14% Dash",         "pair": "rail_beam"},
     "gravity_core":     {"id": "gravity_core",     "name": "GRAVITY CORE",     "kind": "passive",  "max_lv": 5, "short": "+20% AoE +14% Pwr",          "pair": "plasma_mortar"},
     "shield_matrix":    {"id": "shield_matrix",    "name": "SHIELD MATRIX",    "kind": "passive",  "max_lv": 5, "short": "+25 HP & Auto-Shield",       "pair": "pulse_drone"},
-    "vampiric_siphon":  {"id": "vampiric_siphon",  "name": "SIPHON MATRIX",    "kind": "passive",  "max_lv": 5, "short": "+2% Leech +8% Dmg",          "pair": "void_scythe"},
+    "vampiric_siphon":  {"id": "vampiric_siphon",  "name": "SIPHON MATRIX",    "kind": "passive",  "max_lv": 5, "short": "+1.2% Leech (Cap) +6% Dmg",  "pair": "void_scythe"},
     "chrono_coil":      {"id": "chrono_coil",      "name": "CHRONO COIL",      "kind": "passive",  "max_lv": 5, "short": "+18% Ult +10% Slow",         "pair": "cryo_shard"},
     "echo_matrix":      {"id": "echo_matrix",      "name": "ECHO MATRIX",      "kind": "passive",  "max_lv": 5, "short": "+10% Dmg +1 Pierce",         "pair": "prism_laser"},
     "berserk_core":     {"id": "berserk_core",     "name": "BERSERK CORE",     "kind": "passive",  "max_lv": 5, "short": "Up to +45% Low-HP Dmg",      "pair": "nova_mine"},
@@ -947,3 +962,21 @@ DRAFT_RARITIES: dict[str, dict] = {
     "OVERCLOCKED": {"label": "OVERCLOCKED", "col": (178, 128, 255), "bonus_text": "+8% DMG  +4% CRIT"},
     "PROTOTYPE":   {"label": "PROTOTYPE",   "col": (255, 198, 72),  "bonus_text": "+15% DMG  +8% CRIT  +15 HP"},
 }
+
+# ===========================================================================
+# 8. ACHIEVEMENTS (Tracked in save_data['achievements'], Auto-Rewarded!)
+# ===========================================================================
+ACHIEVEMENTS: list[dict] = [
+    {"id": "first_blood",     "name": "FIRST DESCENT",       "desc": "Clear any planet Sector Boss.",                         "aether": 400,  "cores": 1},
+    {"id": "vanguard_slayer", "name": "VANGUARD SLAYER",     "desc": "Defeat an Orbit-3 Vanguard Mini-Boss.",                 "aether": 350,  "cores": 1},
+    {"id": "untouchable",     "name": "UNTOUCHABLE ACE",     "desc": "Achieve an S-Rank Sector Victory.",                     "aether": 750,  "cores": 2},
+    {"id": "boss_speedrun",   "name": "APEX EXECUTIONER",    "desc": "Defeat a Final Sector Boss in under 45 seconds.",       "aether": 600,  "cores": 2},
+    {"id": "evolutionist",    "name": "SYNERGY ARCHITECT",   "desc": "Forge an Evolved Weapon or Dual Fusion in a run.",      "aether": 500,  "cores": 1},
+    {"id": "counter_breaker", "name": "PROTOCOL BREAKER",    "desc": "Clear a planet while countering the Archivist AI.",     "aether": 550,  "cores": 1},
+    {"id": "fleet_commander", "name": "FLEET COMMANDER",     "desc": "Own 6 or more distinct ships in the Hangar.",           "aether": 600,  "cores": 2},
+    {"id": "starforged",      "name": "STARFORGED CHASSIS",  "desc": "Ascend any spaceship to 5 Stars or higher.",            "aether": 800,  "cores": 3},
+    {"id": "heat_survivor",   "name": "SOLAR CRUCIBLE",      "desc": "Clear a planet at Ascension Heat 3 or higher.",         "aether": 900,  "cores": 3},
+    {"id": "sector_conqueror","name": "SECTOR CONQUEROR",    "desc": "Clear 4 or more unique planets.",                       "aether": 1000, "cores": 3},
+    {"id": "grand_orrery",    "name": "SOVEREIGN OF ORRERY", "desc": "Clear all 7 Sector Planets.",                           "aether": 2000, "cores": 5},
+    {"id": "endless_diver",   "name": "ABYSSAL DIVER",       "desc": "Reach Wave 10 in Endless Rift mode.",                   "aether": 1200, "cores": 3},
+]
