@@ -16,7 +16,7 @@ from src.game.data import DIFFICULTY_TIERS, EXO_RIG_BLUEPRINT, EXO_RIG_BLUEPRINT
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
 from src.game.net_coop import LocalCoopSession, PvpNetSession
-from src.game.pvp import PvpArenaWorld, PvpConfig
+from src.game.pvp import PvpArenaWorld, PvpConfig, PvpDraftState
 from src.game.world import GameWorld
 
 
@@ -103,11 +103,12 @@ class StarlockAbyssApp:
         self.world = GameWorld(self.save_data, self.sound, self.cam, self.renderer)
         self.pvp_world = PvpArenaWorld(self.save_data, self.sound, self.cam, self.renderer)
         self.pvp_cfg = PvpConfig()
+        self.pvp_draft = PvpDraftState()
         self.pvp_net = PvpNetSession()
         self.pvp_ban_brush: bool = False
         self.editing_pvp_ip: bool = False
 
-        self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT | PVP
+        self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT | PVP_DRAFT | PVP
         self.active_modal: str | None = None
         self.settings_open: bool = False
         self.active_slider: str | None = None
@@ -130,6 +131,17 @@ class StarlockAbyssApp:
             s.get("master_volume", 0.85),
         )
         config.write_save_data(self.save_data)
+
+    def _launch_pvp_match_from_draft(self) -> None:
+        self.state = "PVP"
+        self.active_modal = None
+        self.settings_open = False
+        self.editing_pvp_ip = False
+        self.pvp_world.start_match(self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
+        self.sound.set_bgm("pvp")
+        sub = f"{self.pvp_cfg.team_size}V{self.pvp_cfg.team_size}  |  BO{self.pvp_cfg.max_rounds}  |  {'LAN DUEL' if self.pvp_cfg.mode != 'BOT' else 'VS ACE BOT'}"
+        self.hud.start_warp_drop_cinematic("PVP ARENA  //  ROUND 1", sub, config.UI_CYAN, self.save_data, squad_count=2, is_pvp=True)
+        self.sound.play("warp_drop", 0.95)
 
     def _handle_action(self, action: str, payload: object) -> None:
         self.sound.play("ui_click", 0.85)
@@ -330,15 +342,28 @@ class StarlockAbyssApp:
                 elif len(self.pvp_cfg.p1_modules) < 5:
                     self.pvp_cfg.p1_modules.append(mid)
         elif action == "launch_pvp" or action == "pvp_rematch":
-            self.state = "PVP"
+            self.state = "PVP_DRAFT"
             self.active_modal = None
             self.settings_open = False
             self.editing_pvp_ip = False
-            self.pvp_world.start_match(self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
+            self.pvp_draft.start(self.pvp_cfg, self.save_data, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
             self.sound.set_bgm("pvp")
-            sub = f"{self.pvp_cfg.team_size}V{self.pvp_cfg.team_size}  |  BO{self.pvp_cfg.max_rounds}  |  {'LAN DUEL' if self.pvp_cfg.mode != 'BOT' else 'VS ACE BOT'}"
-            self.hud.start_warp_drop_cinematic("PVP ARENA  //  ROUND 1", sub, config.UI_CYAN, self.save_data, squad_count=2, is_pvp=True)
-            self.sound.play("warp_drop", 0.95)
+        elif action == "pvp_draft_ban":
+            if self.pvp_draft.toggle_p1_ban(str(payload), self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None):
+                self.sound.play("ui_click", 0.9)
+        elif action == "pvp_draft_confirm_bans":
+            self.pvp_draft.advance_to_pick(self.pvp_cfg)
+            self.sound.play("level_up", 0.75)
+        elif action == "pvp_draft_pick_ship":
+            sid = str(payload)
+            if not self.pvp_draft.p1_locked and sid in self.save_data.get("owned_ships", {}):
+                self.pvp_draft.p1_ship_id = sid
+        elif action == "pvp_draft_pick_mod":
+            self.pvp_draft.toggle_p1_module(str(payload), self.pvp_cfg)
+        elif action == "pvp_draft_lock":
+            self.pvp_draft.lock_p1(self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
+            if self.pvp_draft.phase == "READY":
+                self._launch_pvp_match_from_draft()
         elif action == "banner_select":
             self.save_data["gacha_banner_idx"] = int(payload) % len(GACHA_BANNERS)
             self.sound.play("ui_click", 0.7)
@@ -767,6 +792,14 @@ class StarlockAbyssApp:
             self.hub.time_sec += dt
             arena_half = (config.HUB_HALF_W, config.HUB_HALF_H)
             wells = self.hub.get_gravity_wells()
+        elif self.state == "PVP_DRAFT":
+            self.hub.time_sec += dt
+            if not self.settings_open:
+                self.pvp_draft.update(sim_dt, self.pvp_cfg, self.pvp_net if self.pvp_cfg.mode != "BOT" else None)
+                if self.pvp_draft.phase == "READY":
+                    self._launch_pvp_match_from_draft()
+            arena_half = (config.HUB_HALF_W, config.HUB_HALF_H)
+            wells = self.hub.get_gravity_wells()
         elif self.state == "PVP":
             if not self.settings_open:
                 pvp_firing = pygame.mouse.get_pressed()[0] or self.save_data.get("settings", {}).get("auto_fire", False)
@@ -841,6 +874,8 @@ class StarlockAbyssApp:
                 pvp_ban_brush=self.pvp_ban_brush,
                 editing_pvp_ip=self.editing_pvp_ip,
             )
+        elif self.state == "PVP_DRAFT":
+            self.hud.draw_pvp_draft(self.pvp_draft, self.pvp_cfg, self.save_data, mouse_pos)
         elif self.state == "PVP":
             self.hud.draw_pvp_hud(self.pvp_world, self.cam, mouse_pos)
         else:

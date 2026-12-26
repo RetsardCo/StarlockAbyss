@@ -3097,79 +3097,227 @@ class HUD:
         if cfg.mode == "JOIN":
             self.buttons.append((ip_r, "pvp_edit_ip", None))
 
-        # PICK / BAN BRUSH TOGGLE + ROUND LEVEL RAMP PIPS
-        sub_y = ry + 52
-        if cfg.bans_enabled:
-            br_r = pygame.Rect(rect.x + 22, sub_y, 176, 30)
-            bcol = config.UI_CRIMSON if ban_brush else config.UI_CYAN
-            pygame.draw.rect(self.surface, (36, 16, 26) if ban_brush else (14, 28, 44), br_r, border_radius=8)
-            pygame.draw.rect(self.surface, bcol, br_r, 2, border_radius=8)
-            blbl = "BAN BRUSH" if ban_brush else "PICK (MAX 5)"
-            bs = self.f_small.render(blbl, True, bcol)
-            self.surface.blit(bs, bs.get_rect(center=br_r.center))
-            self.buttons.append((br_r, "pvp_toggle_brush", None))
+        # STREAMLINED PVP LOBBY: Match Rules + Round Scaling + Draft Preview (Draft happens IN-GAME after START!)
+        sub_y = ry + 64
+        info_box = pygame.Rect(rect.x + 22, sub_y, rect.w - 44, 336)
+        self._panel(info_box, border_col=config.UI_CYAN, fill=(10, 16, 28, 232), radius=12)
 
-        ramp_x = rect.x + 216
+        t_hdr = self.f_h2.render("IN-GAME BLIND DRAFT FLOW  (MOBILE LEGENDS STYLE)", True, config.UI_GOLD)
+        self.surface.blit(t_hdr, (info_box.x + 24, info_box.y + 20))
+
+        steps = [
+            ("1. PUBLIC BAN PHASE",  "Both sides ban up to 2 modules (15s). Banned modules are PUBLICLY VISIBLE to everyone." if cfg.bans_enabled else "Module Bans disabled in lobby rules — skipping straight to Blind Pick.", config.UI_CRIMSON if cfg.bans_enabled else config.UI_MUTED),
+            ("2. SECRET BLIND PICK", "Pick your Spacecraft + up to 5 non-banned Modules (25s). Opponent craft & modules stay HIDDEN (???).", config.UI_CYAN),
+            ("3. LIVE REVEAL DUEL",  f"{ts}v{ts} Best-of-{cfg.max_rounds} ({'Bounded Cover Room' if cfg.bounded_room else 'Open Space'}). Modules scale each round to MAX LV 5 on the final round!", config.UI_MINT),
+        ]
+        for si, (stitle, sdesc, scol) in enumerate(steps):
+            sr = pygame.Rect(info_box.x + 24, info_box.y + 62 + si * 64, info_box.w - 48, 54)
+            self._panel(sr, border_col=scol, fill=(14, 21, 36, 230), radius=9)
+            self.surface.blit(self.f_bold.render(stitle, True, scol), (sr.x + 16, sr.y + 8))
+            self.surface.blit(self.f_small.render(sdesc, True, config.UI_TEXT), (sr.x + 16, sr.y + 29))
+
+        # Round Module Level Ramp strip inside lobby card
+        self.surface.blit(self.f_small.render("ROUND MODULE LEVEL SCALING:", True, config.UI_MUTED), (info_box.x + 24, info_box.bottom - 62))
         for r_i in range(1, cfg.max_rounds + 1):
             lv = pvp_module_level_for_round(r_i, cfg.max_rounds)
-            pr = pygame.Rect(ramp_x + (r_i - 1) * 76, sub_y, 68, 30)
+            pr = pygame.Rect(info_box.x + 24 + (r_i - 1) * 92, info_box.bottom - 40, 82, 28)
             is_fin = (r_i == cfg.max_rounds)
             pcol = config.UI_GOLD if is_fin else config.UI_CYAN
             pygame.draw.rect(self.surface, (14, 20, 34), pr, border_radius=7)
             pygame.draw.rect(self.surface, pcol, pr, 2 if is_fin else 1, border_radius=7)
-            rs = self.f_small.render(f"R{r_i}:L{lv}" + ("*" if is_fin else ""), True, pcol)
+            rs = self.f_small.render(f"R{r_i}: LV {lv}" + ("*" if is_fin else ""), True, pcol)
             self.surface.blit(rs, rs.get_rect(center=pr.center))
 
-        # CENTER 5x4 ICON-FIRST MODULE GRID (PURE ICONS + SLOT/BAN BADGES)
+        bot_y = rect.bottom - 70
+        st_txt = getattr(net, "status_text", "SOLO VS ACE BOT") if net else "SOLO VS ACE BOT"
+        self.surface.blit(self.f_bold.render(f"STATUS: {st_txt}", True, config.UI_CYAN), (rect.x + 26, bot_y + 14))
+        self._button(pygame.Rect(rect.right - 250, bot_y + 2, 228, 46), "READY / START DRAFT", "launch_pvp", None, config.UI_GOLD, mouse_pos)
+
+    def draw_pvp_draft(
+        self,
+        draft: object,
+        cfg: object,
+        save_data: dict,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Mobile Legends-style In-Game Draft Screen: Public Bans -> Secret Blind Ship + 5-Module Pick!"""
+        self.clear()
+        dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        dim.fill((6, 9, 18, 240))
+        self.surface.blit(dim, (0, 0))
+
+        is_ban = (draft.phase == "BAN")
+        hdr_col = config.UI_CRIMSON if is_ban else config.UI_CYAN
+
+        # 1. TOP BANNER: PHASE TITLE + COUNTDOWN TIMER + PUBLIC BAN SLOTS (VISIBLE TO BOTH SIDES!)
+        top_r = pygame.Rect(24, 16, self.width - 48, 86)
+        self._panel(top_r, border_col=hdr_col, fill=(11, 16, 28, 244), radius=12)
+
+        phase_txt = "BAN PHASE  —  BANS ARE PUBLIC" if is_ban else "BLIND PICK PHASE  —  SHIP & MODULES ARE SECRET"
+        pt = self.f_h2.render(phase_txt, True, hdr_col)
+        self.surface.blit(pt, pt.get_rect(center=(top_r.centerx, top_r.y + 22)))
+
+        # Glowing central countdown timer pill
+        t_sec = max(0, int(math.ceil(draft.timer)))
+        tm_r = pygame.Rect(top_r.centerx - 48, top_r.y + 42, 96, 34)
+        tm_col = config.UI_CRIMSON if t_sec <= 5 else (config.UI_GOLD if is_ban else config.UI_CYAN)
+        self._panel(tm_r, border_col=tm_col, fill=(18, 22, 36, 245), radius=9)
+        ts_surf = self.f_h1.render(f"{t_sec:02d}s", True, tm_col)
+        self.surface.blit(ts_surf, ts_surf.get_rect(center=tm_r.center))
+
+        # Left Public Bans (YOUR BANS) & Right Public Bans (OPPONENT BANS)
+        self.surface.blit(self.f_small.render("YOUR BANS (PUBLIC)", True, config.UI_CYAN), (top_r.x + 18, top_r.y + 12))
+        for bi in range(draft.max_bans_each):
+            br = pygame.Rect(top_r.x + 18 + bi * 138, top_r.y + 34, 130, 40)
+            has_b = bi < len(draft.p1_bans)
+            self._panel(br, border_col=config.UI_CRIMSON if has_b else config.UI_BORDER, fill=(32, 14, 22, 235) if has_b else (14, 18, 30, 210), radius=8)
+            if has_b:
+                bid = draft.p1_bans[bi]
+                icons.draw_upgrade_icon(self.surface, bid, br.x + 22, br.centery, 12, config.UI_CRIMSON)
+                self.surface.blit(self.f_small.render(UPGRADES[bid]["name"][:11], True, config.UI_CRIMSON), (br.x + 42, br.centery - 7))
+            else:
+                self.surface.blit(self.f_small.render(f"BAN SLOT {bi + 1}", True, config.UI_MUTED), (br.x + 22, br.centery - 7))
+
+        opp_lbl = self.f_small.render("OPPONENT BANS (PUBLIC)", True, config.UI_CRIMSON)
+        self.surface.blit(opp_lbl, (top_r.right - opp_lbl.get_width() - 18, top_r.y + 12))
+        for bi in range(draft.max_bans_each):
+            br = pygame.Rect(top_r.right - 18 - (bi + 1) * 138 + 8, top_r.y + 34, 130, 40)
+            has_b = bi < len(draft.p2_bans)
+            self._panel(br, border_col=config.UI_CRIMSON if has_b else config.UI_BORDER, fill=(32, 14, 22, 235) if has_b else (14, 18, 30, 210), radius=8)
+            if has_b:
+                bid = draft.p2_bans[bi]
+                icons.draw_upgrade_icon(self.surface, bid, br.x + 22, br.centery, 12, config.UI_CRIMSON)
+                self.surface.blit(self.f_small.render(UPGRADES[bid]["name"][:11], True, config.UI_CRIMSON), (br.x + 42, br.centery - 7))
+            else:
+                self.surface.blit(self.f_small.render("WAITING...", True, config.UI_MUTED), (br.x + 24, br.centery - 7))
+
+        # 2. LEFT PANEL: YOUR SECRET SPACECRAFT + YOUR 5 MODULE SLOTS
+        body_y = top_r.bottom + 14
+        body_h = self.height - body_y - 78
+        left_r = pygame.Rect(24, body_y, 248, body_h)
+        self._panel(left_r, border_col=config.UI_GOLD if draft.p1_locked else config.UI_CYAN, fill=(10, 16, 28, 236), radius=12)
+        p1_st = "LOCKED IN" if draft.p1_locked else ("BANNING..." if is_ban else "PICKING...")
+        self.surface.blit(self.f_bold.render(f"YOUR LOADOUT  [{p1_st}]", True, config.UI_GOLD if draft.p1_locked else config.UI_CYAN), (left_r.x + 14, left_r.y + 12))
+
+        # Your chosen ship preview box
+        ship_box = pygame.Rect(left_r.x + 14, left_r.y + 38, left_r.w - 28, 108)
+        self._panel(ship_box, border_col=config.UI_GOLD, fill=(14, 22, 38, 240), radius=10)
+        sdef = SHIPS.get(draft.p1_ship_id, SHIPS["vex_09"])
+        sparts = save_data.get("owned_ships", {}).get(draft.p1_ship_id, {}).get("parts", {})
+        icons.draw_ship_preview(self.surface, ship_box.centerx, ship_box.y + 44, 1.35, draft.p1_ship_id, sparts)
+        sn = self.f_bold.render(sdef["name"], True, config.UI_GOLD)
+        self.surface.blit(sn, sn.get_rect(center=(ship_box.centerx, ship_box.bottom - 18)))
+
+        # Quick owned-ship selector chips (switchable during PICK phase before locking!)
+        owned_ids = [sid for sid in SHIP_ORDER if sid in save_data.get("owned_ships", {})] or ["vex_09"]
+        self.surface.blit(self.f_small.render("SELECT SPACECRAFT (SECRET)", True, config.UI_MUTED), (left_r.x + 14, ship_box.bottom + 10))
+        for oi, osid in enumerate(owned_ids[:6]):
+            oc, orow = oi % 2, oi // 2
+            sr = pygame.Rect(left_r.x + 14 + oc * 112, ship_box.bottom + 30 + orow * 34, 106, 28)
+            is_cur = (osid == draft.p1_ship_id)
+            pygame.draw.rect(self.surface, (24, 38, 60) if is_cur else (14, 20, 34), sr, border_radius=7)
+            pygame.draw.rect(self.surface, config.UI_GOLD if is_cur else (52, 68, 96), sr, 2 if is_cur else 1, border_radius=7)
+            lbl = SHIPS.get(osid, {}).get("short", osid[:8])
+            ls = self.f_small.render(lbl, True, config.UI_GOLD if is_cur else config.UI_TEXT)
+            self.surface.blit(ls, ls.get_rect(center=sr.center))
+            if not is_ban and not draft.p1_locked:
+                self.buttons.append((sr, "pvp_draft_pick_ship", osid))
+
+        # Your 5 secret picked modules
+        mod_y0 = ship_box.bottom + 142
+        self.surface.blit(self.f_small.render(f"YOUR MODULES ({len(draft.p1_modules)}/5)", True, config.UI_CYAN), (left_r.x + 14, mod_y0))
+        for si in range(5):
+            mr = pygame.Rect(left_r.x + 14, mod_y0 + 20 + si * 36, left_r.w - 28, 30)
+            has_m = si < len(draft.p1_modules)
+            self._panel(mr, border_col=config.UI_GOLD if has_m else config.UI_BORDER, fill=(18, 28, 44, 232) if has_m else (12, 16, 26, 210), radius=7)
+            if has_m:
+                mid = draft.p1_modules[si]
+                icons.draw_upgrade_icon(self.surface, mid, mr.x + 18, mr.centery, 10, config.UI_GOLD)
+                self.surface.blit(self.f_small.render(f"#{si + 1}  {UPGRADES[mid]['name'][:16]}", True, config.UI_GOLD), (mr.x + 36, mr.centery - 7))
+            else:
+                self.surface.blit(self.f_small.render(f"SLOT #{si + 1} — EMPTY", True, config.UI_MUTED), (mr.x + 14, mr.centery - 7))
+
+        # 3. RIGHT PANEL: OPPONENT (100% SECRET — REDACTED SHIP & MODULES!)
+        right_r = pygame.Rect(self.width - 272, body_y, 248, body_h)
+        self._panel(right_r, border_col=config.UI_GOLD if draft.p2_locked else config.UI_CRIMSON, fill=(18, 11, 20, 236), radius=12)
+        p2_name = "ACE BOT" if cfg.mode == "BOT" else "OPPONENT"
+        p2_st = "LOCKED IN" if draft.p2_locked else ("BANNING..." if is_ban else "PICKING...")
+        self.surface.blit(self.f_bold.render(f"{p2_name}  [{p2_st}]", True, config.UI_GOLD if draft.p2_locked else config.UI_CRIMSON), (right_r.x + 14, right_r.y + 12))
+
+        opp_ship_box = pygame.Rect(right_r.x + 14, right_r.y + 38, right_r.w - 28, 108)
+        self._panel(opp_ship_box, border_col=config.UI_CRIMSON, fill=(24, 12, 22, 240), radius=10)
+        # Shrouded mystery silhouette + ???
+        cx_o, cy_o = opp_ship_box.centerx, opp_ship_box.y + 44
+        pygame.draw.polygon(self.surface, (58, 28, 44), [(cx_o, cy_o - 26), (cx_o + 24, cy_o + 16), (cx_o, cy_o + 6), (cx_o - 24, cy_o + 16)])
+        pygame.draw.polygon(self.surface, config.UI_CRIMSON, [(cx_o, cy_o - 26), (cx_o + 24, cy_o + 16), (cx_o, cy_o + 6), (cx_o - 24, cy_o + 16)], 2)
+        qm = self.f_h1.render("?", True, config.UI_GOLD)
+        self.surface.blit(qm, qm.get_rect(center=(cx_o, cy_o)))
+        hl = self.f_bold.render("??? SECRET CRAFT ???", True, config.UI_CRIMSON)
+        self.surface.blit(hl, hl.get_rect(center=(opp_ship_box.centerx, opp_ship_box.bottom - 18)))
+
+        self.surface.blit(self.f_small.render("OPPONENT MODULES (HIDDEN)", True, config.UI_CRIMSON), (right_r.x + 14, mod_y0))
+        for si in range(5):
+            mr = pygame.Rect(right_r.x + 14, mod_y0 + 20 + si * 36, right_r.w - 28, 30)
+            self._panel(mr, border_col=config.UI_GOLD if draft.p2_locked else (92, 42, 62), fill=(24, 14, 24, 226), radius=7)
+            s_lbl = f"SLOT #{si + 1}  —  [HIDDEN ???]"
+            self.surface.blit(self.f_small.render(s_lbl, True, config.UI_GOLD if draft.p2_locked else config.UI_MUTED), (mr.x + 14, mr.centery - 7))
+
+        # 4. CENTER 5x4 MODULE GRID (BAN IN BAN PHASE / PICK IN PICK PHASE)
+        mid_x = left_r.right + 16
+        mid_w = right_r.left - 16 - mid_x
         all_mods = [u for u in UPGRADES.values() if u.get("kind") in ("weapon", "passive")][:20]
-        gw, gh, gap = 178, 66, 12
-        gx0 = rect.x + 22
-        gy0 = sub_y + 42
+        gap = 8
+        gw = (mid_w - gap * 4) // 5
+        gh = (body_h - 32 - gap * 3) // 4
+        all_bans = set(draft.all_bans())
         hovered_mod = None
+        grid_hdr = "CLICK UP TO 2 MODULES TO BAN PUBLICLY" if is_ban else "CLICK UP TO 5 NON-BANNED MODULES TO EQUIP SECRETLY"
+        self.surface.blit(self.f_bold.render(grid_hdr, True, hdr_col), (mid_x + 4, body_y + 4))
+
         for idx, upg in enumerate(all_mods):
             col_i, row_i = idx % 5, idx // 5
-            mr = pygame.Rect(gx0 + col_i * (gw + gap), gy0 + row_i * (gh + gap), gw, gh)
+            mr = pygame.Rect(mid_x + col_i * (gw + gap), body_y + 28 + row_i * (gh + gap), gw, gh)
             uid = upg["id"]
-            is_banned = cfg.bans_enabled and (uid in cfg.banned_modules)
-            is_picked = uid in cfg.p1_modules
+            is_banned = uid in all_bans
+            is_picked = (not is_ban) and (uid in draft.p1_modules)
             hov = mr.collidepoint(mouse_pos)
             mcol = config.UI_CRIMSON if is_banned else (config.UI_GOLD if is_picked else (config.UI_CYAN if upg["kind"] == "weapon" else config.UI_MINT))
-            bg = (36, 14, 22) if is_banned else ((22, 36, 56) if is_picked else ((18, 26, 44) if hov else (12, 16, 28)))
-            pygame.draw.rect(self.surface, bg, mr, border_radius=10)
-            pygame.draw.rect(self.surface, mcol if (is_picked or is_banned or hov) else (48, 60, 88), mr, 2 if (is_picked or is_banned) else 1, border_radius=10)
-            icons.draw_upgrade_icon(self.surface, uid, mr.x + 30, mr.centery, 17, mcol if not is_banned else (150, 62, 78))
-            nm = upg["name"][:13]
-            self.surface.blit(self.f_small.render(nm, True, mcol if (is_picked or is_banned) else config.UI_TEXT), (mr.x + 56, mr.y + 16))
-            tag_s = "X" if is_banned else (f"#{cfg.p1_modules.index(uid) + 1}" if is_picked else upg["kind"][:3].upper())
-            self.surface.blit(self.f_small.render(tag_s, True, mcol if (is_picked or is_banned) else config.UI_MUTED), (mr.x + 56, mr.y + 36))
+            bg = (38, 14, 22) if is_banned else ((24, 38, 58) if is_picked else ((18, 26, 44) if hov else (12, 16, 28)))
+            pygame.draw.rect(self.surface, bg, mr, border_radius=9)
+            pygame.draw.rect(self.surface, mcol if (is_picked or is_banned or hov) else (48, 60, 88), mr, 2 if (is_picked or is_banned) else 1, border_radius=9)
+            icons.draw_upgrade_icon(self.surface, uid, mr.centerx, mr.y + 26, 15, mcol if not is_banned else (140, 56, 72))
+            nm = self.f_small.render(upg["name"][:12], True, mcol if (is_picked or is_banned) else config.UI_TEXT)
+            self.surface.blit(nm, nm.get_rect(center=(mr.centerx, mr.bottom - 26)))
+            tag_s = "BANNED" if is_banned else (f"#{draft.p1_modules.index(uid) + 1}" if is_picked else upg["kind"][:3].upper())
+            tg = self.f_small.render(tag_s, True, mcol if (is_picked or is_banned) else config.UI_MUTED)
+            self.surface.blit(tg, tg.get_rect(center=(mr.centerx, mr.bottom - 12)))
             if is_banned:
-                pygame.draw.line(self.surface, config.UI_CRIMSON, (mr.x + 14, mr.y + 14), (mr.x + 46, mr.bottom - 14), 3)
-                pygame.draw.line(self.surface, config.UI_CRIMSON, (mr.x + 46, mr.y + 14), (mr.x + 14, mr.bottom - 14), 3)
-            self.buttons.append((mr, "pvp_click_mod", uid))
+                pygame.draw.line(self.surface, config.UI_CRIMSON, (mr.x + 12, mr.y + 10), (mr.right - 12, mr.bottom - 10), 2)
+                pygame.draw.line(self.surface, config.UI_CRIMSON, (mr.right - 12, mr.y + 10), (mr.x + 12, mr.bottom - 10), 2)
+            if is_ban:
+                self.buttons.append((mr, "pvp_draft_ban", uid))
+            elif not is_banned and not draft.p1_locked:
+                self.buttons.append((mr, "pvp_draft_pick_mod", uid))
             if hov:
                 hovered_mod = upg
 
-        # BOTTOM 5-SLOT ICON LOADOUT BAR + DEPLOY BUTTON
-        bot_y = rect.bottom - 76
-        for si in range(5):
-            sr = pygame.Rect(rect.x + 22 + si * 64, bot_y, 54, 54)
-            has_m = si < len(cfg.p1_modules)
-            pygame.draw.rect(self.surface, (18, 28, 46) if has_m else (10, 14, 24), sr, border_radius=10)
-            pygame.draw.rect(self.surface, config.UI_GOLD if has_m else (52, 66, 94), sr, 2 if has_m else 1, border_radius=10)
-            if has_m:
-                icons.draw_upgrade_icon(self.surface, cfg.p1_modules[si], sr.centerx, sr.centery, 17, config.UI_GOLD)
-            else:
-                ns = self.f_small.render(str(si + 1), True, (68, 82, 110))
-                self.surface.blit(ns, ns.get_rect(center=sr.center))
-
+        # 5. BOTTOM ACTION BAR (HOVER TOOLTIP + CONFIRM BANS / LOCK IN BUTTON)
+        bot_r = pygame.Rect(24, self.height - 64, self.width - 48, 48)
+        self._panel(bot_r, border_col=config.UI_BORDER, fill=(10, 14, 24, 236), radius=10)
         if hovered_mod is not None:
-            hs = self.f_small.render(f"{hovered_mod['name']}: {hovered_mod['short'][:46]}", True, config.UI_CYAN)
-            self.surface.blit(hs, (rect.x + 356, bot_y + 18))
+            ht = self.f_bold.render(f"{hovered_mod['name']}:  {hovered_mod['short']}", True, config.UI_CYAN)
+            self.surface.blit(ht, (bot_r.x + 18, bot_r.centery - 9))
         else:
-            st_txt = getattr(net, "status_text", "SOLO VS ACE BOT") if net else "SOLO VS ACE BOT"
-            self.surface.blit(self.f_small.render(st_txt, True, config.UI_MUTED), (rect.x + 356, bot_y + 18))
+            tip = "Bans are visible to both players. Picked ships & modules stay hidden until combat!"
+            self.surface.blit(self.f_small.render(tip, True, config.UI_MUTED), (bot_r.x + 18, bot_r.centery - 7))
 
-        self._button(pygame.Rect(rect.right - 230, bot_y + 6, 208, 44), "DEPLOY PVP", "launch_pvp", None, config.UI_GOLD, mouse_pos)
+        if is_ban:
+            self._button(pygame.Rect(bot_r.right - 236, bot_r.y + 5, 224, 38), "CONFIRM BANS -> PICK", "pvp_draft_confirm_bans", None, config.UI_CRIMSON, mouse_pos)
+        elif not draft.p1_locked:
+            self._button(pygame.Rect(bot_r.right - 236, bot_r.y + 5, 224, 38), "LOCK IN SECRET BUILD", "pvp_draft_lock", None, config.UI_GOLD, mouse_pos)
+        else:
+            wl = self.f_bold.render("LOCKED IN — WAITING FOR OPPONENT...", True, config.UI_GOLD)
+            self.surface.blit(wl, (bot_r.right - wl.get_width() - 20, bot_r.centery - 9))
 
     def draw_pvp_hud(self, pvp_world: object, cam: Camera, mouse_pos: tuple[int, int]) -> None:
         from src.game.pvp import pvp_module_level_for_round

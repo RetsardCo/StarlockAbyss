@@ -38,12 +38,183 @@ class PvpConfig:
     team_size: int = 1           # 1 (1v1), 2 (2v2), or 3 (3v3)
     bans_enabled: bool = True
     banned_modules: list[str] = field(default_factory=list)
+    p1_ship_id: str | None = None
+    p2_ship_id: str | None = None
     p1_modules: list[str] = field(default_factory=lambda: ["twin_cannon", "overclock_core", "shield_matrix"])
     p2_modules: list[str] = field(default_factory=lambda: ["homing_missiles", "phase_thrusters", "kinetic_coil"])
     time_limit: int = 90         # 0 = Unlimited, or 60 / 90 / 120 seconds
     bounded_room: bool = True    # True = Bounded Room w/ cover, False = Borderless Open Space
     mode: str = "BOT"            # "BOT" | "HOST" | "CLIENT"
     join_ip: str = "127.0.0.1"
+
+
+@dataclass
+class PvpDraftState:
+    """Mobile Legends-style In-Game Draft Phase: Public Bans -> Secret Blind Ship + 5-Module Pick!"""
+    phase: str = "BAN"           # "BAN" | "PICK" | "READY"
+    timer: float = 15.0
+    max_bans_each: int = 2
+    p1_bans: list[str] = field(default_factory=list)
+    p2_bans: list[str] = field(default_factory=list)
+    p1_ship_id: str = "vex_09"
+    p2_ship_id: str = "kestrel_iv"
+    p1_modules: list[str] = field(default_factory=list)
+    p2_modules: list[str] = field(default_factory=list)
+    p1_locked: bool = False
+    p2_locked: bool = False
+    bot_ban_timer: float = 2.2
+    bot_lock_timer: float = 4.5
+
+    def start(self, cfg: PvpConfig, save_data: dict, net: object | None = None) -> None:
+        if net is not None and hasattr(net, "reset_draft_sync"):
+            net.reset_draft_sync()
+        self.p1_bans = []
+        self.p2_bans = []
+        cfg.banned_modules = []
+        self.p1_ship_id = str(save_data.get("selected_ship", "vex_09"))
+        rival_pool = [sid for sid in SHIPS.keys() if sid != self.p1_ship_id]
+        self.p2_ship_id = random.choice(rival_pool) if rival_pool else "kestrel_iv"
+        self.p1_modules = [m for m in cfg.p1_modules if m in UPGRADES][:5]
+        self.p2_modules = []
+        self.p1_locked = False
+        self.p2_locked = False
+        self.bot_ban_timer = 1.8
+        self.bot_lock_timer = 3.8
+        if cfg.bans_enabled:
+            self.phase = "BAN"
+            self.timer = 15.0
+        else:
+            self.phase = "PICK"
+            self.timer = 25.0
+
+    def all_bans(self) -> list[str]:
+        out: list[str] = []
+        for m in self.p1_bans + self.p2_bans:
+            if m not in out:
+                out.append(m)
+        return out
+
+    def toggle_p1_ban(self, mid: str, cfg: PvpConfig, net: object | None = None) -> bool:
+        if self.phase != "BAN" or mid not in UPGRADES or mid in self.p2_bans:
+            return False
+        if mid in self.p1_bans:
+            self.p1_bans.remove(mid)
+        elif len(self.p1_bans) < self.max_bans_each:
+            self.p1_bans.append(mid)
+            if net is not None and cfg.mode != "BOT" and hasattr(net, "send_draft_ban"):
+                net.send_draft_ban(mid)
+        else:
+            return False
+        cfg.banned_modules = self.all_bans()
+        return True
+
+    def advance_to_pick(self, cfg: PvpConfig) -> None:
+        if cfg.mode == "BOT" and len(self.p2_bans) < self.max_bans_each:
+            avail = [u for u in UPGRADES.keys() if u not in self.all_bans()]
+            random.shuffle(avail)
+            while len(self.p2_bans) < self.max_bans_each and avail:
+                self.p2_bans.append(avail.pop())
+        cfg.banned_modules = self.all_bans()
+        banned_set = set(cfg.banned_modules)
+        self.p1_modules = [m for m in self.p1_modules if m not in banned_set][:5]
+        self.phase = "PICK"
+        self.timer = 25.0
+        self.bot_lock_timer = 3.2
+
+    def toggle_p1_module(self, mid: str, cfg: PvpConfig) -> bool:
+        if self.phase != "PICK" or self.p1_locked or mid not in UPGRADES:
+            return False
+        if mid in self.all_bans():
+            return False
+        if mid in self.p1_modules:
+            self.p1_modules.remove(mid)
+            return True
+        if len(self.p1_modules) < 5:
+            self.p1_modules.append(mid)
+            return True
+        return False
+
+    def lock_p1(self, cfg: PvpConfig, net: object | None = None) -> None:
+        if self.phase != "PICK":
+            return
+        banned = set(self.all_bans())
+        if not self.p1_modules:
+            avail = [u for u in UPGRADES.keys() if u not in banned]
+            self.p1_modules = avail[:3]
+        self.p1_locked = True
+        if net is not None and cfg.mode != "BOT" and hasattr(net, "send_draft_lock"):
+            net.send_draft_lock(self.p1_ship_id, self.p1_modules)
+        if cfg.mode == "BOT":
+            self._finalize_bot_secret_pick(cfg)
+            self._commit_to_config(cfg)
+            self.phase = "READY"
+        elif self.p2_locked:
+            self._commit_to_config(cfg)
+            self.phase = "READY"
+
+    def _finalize_bot_secret_pick(self, cfg: PvpConfig) -> None:
+        if self.p2_locked:
+            return
+        banned = set(self.all_bans())
+        avail = [u for u in UPGRADES.keys() if u not in banned]
+        random.shuffle(avail)
+        self.p2_modules = avail[:max(3, min(5, len(self.p1_modules) or 4))]
+        self.p2_locked = True
+
+    def _commit_to_config(self, cfg: PvpConfig) -> None:
+        cfg.banned_modules = self.all_bans()
+        cfg.p1_ship_id = self.p1_ship_id
+        cfg.p2_ship_id = self.p2_ship_id
+        cfg.p1_modules = list(self.p1_modules[:5])
+        cfg.p2_modules = list(self.p2_modules[:5])
+
+    def update(self, dt: float, cfg: PvpConfig, net: object | None = None) -> None:
+        if self.phase == "READY":
+            return
+        # Tick lossless reliable UDP retransmit + poll public LAN bans & secret LAN lock-in
+        if net is not None and cfg.mode != "BOT":
+            if hasattr(net, "tick_reliable"):
+                net.tick_reliable()
+            if hasattr(net, "poll_draft_bans"):
+                for bid in net.poll_draft_bans():
+                    if bid in UPGRADES and bid not in self.all_bans() and len(self.p2_bans) < self.max_bans_each:
+                        self.p2_bans.append(bid)
+                        cfg.banned_modules = self.all_bans()
+            if hasattr(net, "poll_peer_lock"):
+                pl = net.poll_peer_lock()
+                if pl is not None and not self.p2_locked:
+                    if pl.get("ship_id") in SHIPS:
+                        self.p2_ship_id = str(pl["ship_id"])
+                    self.p2_modules = [m for m in pl.get("modules", []) if m in UPGRADES and m not in self.all_bans()][:5]
+                    self.p2_locked = True
+                    if self.p1_locked:
+                        self._commit_to_config(cfg)
+                        self.phase = "READY"
+                        return
+        self.timer = max(0.0, self.timer - dt)
+        if self.phase == "BAN":
+            if cfg.mode == "BOT" and len(self.p2_bans) < self.max_bans_each:
+                self.bot_ban_timer -= dt
+                if self.bot_ban_timer <= 0.0:
+                    self.bot_ban_timer = 2.0
+                    avail = [u for u in UPGRADES.keys() if u not in self.all_bans()]
+                    if avail:
+                        self.p2_bans.append(random.choice(avail))
+                        cfg.banned_modules = self.all_bans()
+            if self.timer <= 0.0:
+                self.advance_to_pick(cfg)
+        elif self.phase == "PICK":
+            if cfg.mode == "BOT" and not self.p2_locked:
+                self.bot_lock_timer -= dt
+                if self.bot_lock_timer <= 0.0:
+                    self._finalize_bot_secret_pick(cfg)
+            if self.timer <= 0.0:
+                if not self.p1_locked:
+                    self.lock_p1(cfg, net)
+                if not self.p2_locked:
+                    self._finalize_bot_secret_pick(cfg)
+                self._commit_to_config(cfg)
+                self.phase = "READY"
 
 
 @dataclass
@@ -154,16 +325,17 @@ class PvpArenaWorld:
         if slot == 1:
             bon = compute_meta_bonuses(self.save_data)
             callsign = str(self.save_data.get("profile", {}).get("callsign", "PILOT 1"))[:14]
-            ship_id = bon["ship_id"]
-            paint_id = bon.get("paint", "default")
-            skin_id = bon.get("skin", "standard")
-            parts = dict(bon["parts"])
+            ship_id = self.cfg.p1_ship_id if (self.cfg.p1_ship_id in SHIPS) else bon["ship_id"]
+            owned = self.save_data.get("owned_ships", {}).get(ship_id, {})
+            paint_id = owned.get("paint", bon.get("paint", "default"))
+            skin_id = owned.get("skin", bon.get("skin", "standard"))
+            parts = dict(owned.get("parts", bon["parts"]))
         else:
             # Fair competitive baseline for P2 / Ace Bot matching P1's tier
             bon = compute_meta_bonuses(self.save_data)
             callsign = "ACE BOT" if self.cfg.mode == "BOT" else "PILOT 2"
-            rival_pool = [sid for sid in SHIPS.keys() if sid != bon["ship_id"]]
-            ship_id = random.choice(rival_pool) if rival_pool else "kestrel_iv"
+            rival_pool = [sid for sid in SHIPS.keys() if sid != (self.cfg.p1_ship_id or bon["ship_id"])]
+            ship_id = self.cfg.p2_ship_id if (self.cfg.p2_ship_id in SHIPS) else (random.choice(rival_pool) if rival_pool else "kestrel_iv")
             paint_id = "crimson_overdrive"
             skin_id = "standard"
             parts = dict(bon["parts"])
@@ -482,25 +654,41 @@ class PvpArenaWorld:
             self.p1.fire_cd = 1.0 / max(0.8, self.p1.fire_rate)
             self._fire_fighter(self.p1, self.p2)
 
-        # 2. Opponent (P2): LAN UDP peer OR Adaptive Ace Bot
+        # 2. Opponent (P2): Jitter-Resilient LAN/Hotspot UDP Peer OR Adaptive Ace Bot
         if self.cfg.mode in ("HOST", "CLIENT") and self.net is not None and getattr(self.net, "peer_connected", False):
+            if hasattr(self.net, "tick_reliable"):
+                self.net.tick_reliable()
             self._net_send_t += dt
             if self._net_send_t >= 0.033:
                 self._net_send_t = 0.0
                 self.net.send_state({
                     "x": round(self.p1.x, 1), "y": round(self.p1.y, 1),
+                    "vx": round(self.p1.vx, 1), "vy": round(self.p1.vy, 1),
                     "ang": round(self.p1.angle, 3), "hp": round(self.p1.hp, 1),
                     "sh": self.p1.shield, "fire": bool(firing),
                 })
-            pkt = self.net.poll_peer_state()
+            # Sample smoothly interpolated / bounded dead-reckoned peer snapshot
+            pkt = self.net.sample_interpolated_peer() if hasattr(self.net, "sample_interpolated_peer") else self.net.poll_peer_state()
             if pkt:
-                self.p2.x += (float(pkt.get("x", self.p2.x)) - self.p2.x) * min(1.0, dt * 18.0)
-                self.p2.y += (float(pkt.get("y", self.p2.y)) - self.p2.y) * min(1.0, dt * 18.0)
-                self.p2.angle = float(pkt.get("ang", self.p2.angle))
+                blend = 1.0 - math.exp(-dt * 22.0)
+                self.p2.x += (float(pkt.get("x", self.p2.x)) - self.p2.x) * blend
+                self.p2.y += (float(pkt.get("y", self.p2.y)) - self.p2.y) * blend
+                self.p2.vx = float(pkt.get("vx", self.p2.vx))
+                self.p2.vy = float(pkt.get("vy", self.p2.vy))
+                tgt_ang = float(pkt.get("ang", self.p2.angle))
+                diff_a = (tgt_ang - self.p2.angle + math.pi) % math.tau - math.pi
+                self.p2.angle += diff_a * blend
                 if pkt.get("fire") and self.p2.fire_cd <= 0.0:
                     self.p2.fire_cd = 1.0 / max(0.8, self.p2.fire_rate)
                     self._fire_fighter(self.p2, self.p1)
-            self._move_fighter(self.p2, 0.0, 0.0, False, dt)
+            # Keep cooldowns/trail/bounds synced without overwriting interpolated velocity
+            self.p2.fire_cd = max(0.0, self.p2.fire_cd - dt)
+            self.p2.dash_cd = max(0.0, self.p2.dash_cd - dt)
+            self.p2.invuln = max(0.0, self.p2.invuln - dt)
+            self.p2.hit_flash = max(0.0, self.p2.hit_flash - dt)
+            self.p2.trail.append((self.p2.x, self.p2.y))
+            if len(self.p2.trail) > 12:
+                self.p2.trail.pop(0)
         else:
             # Adaptive Ace Bot AI: strafes, dodges incoming bolts, leads target
             self._bot_strafe_t -= dt
