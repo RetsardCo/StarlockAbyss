@@ -162,6 +162,14 @@ def draw_player_ship(
         "hive_06":      ((0.08, 0.18, 0.13), (0.45, 2.55, 1.35), (1.95, 2.85, 0.65)),
         "mantis_03":    ((0.19, 0.06, 0.15), (2.75, 0.38, 1.25), (2.85, 0.95, 1.95)),
         "orrery_prime": ((0.18, 0.15, 0.24), (2.65, 2.05, 0.72), (0.72, 2.45, 2.95)),
+        "glint_01":     ((0.10, 0.15, 0.24), (0.65, 2.15, 2.75), (2.70, 2.70, 2.95)),
+        "anvil_05":     ((0.22, 0.14, 0.09), (2.35, 1.35, 0.42), (2.80, 1.95, 0.55)),
+        "vector_07":    ((0.08, 0.18, 0.20), (0.38, 2.40, 2.15), (2.10, 2.85, 2.55)),
+        "scout_10":     ((0.09, 0.18, 0.12), (0.55, 2.35, 1.25), (2.45, 2.65, 0.85)),
+        "prism_11":     ((0.16, 0.10, 0.24), (1.95, 0.85, 2.85), (0.75, 2.45, 2.95)),
+        "tempest_14":   ((0.08, 0.17, 0.22), (0.42, 2.55, 2.65), (2.45, 2.85, 2.95)),
+        "warden_16":    ((0.08, 0.20, 0.18), (0.35, 2.45, 1.85), (2.65, 2.25, 0.65)),
+        "hyperion_omega": ((0.26, 0.18, 0.09), (2.90, 1.85, 0.45), (2.95, 2.85, 2.55)),
     }
     hull_col, trim_col, core_col = themes.get(ship_id, themes["vex_09"])
     paint = SHIP_PAINTS.get(paint_id)
@@ -312,6 +320,29 @@ def draw_player_ship(
         r.glow.add_ring(x, y, 22.0 * scale, 2.0 * scale, core_col, 0.88 * alpha, 20, oa + math.pi, oa + math.pi + 2.5)
         sx, sy = x + math.cos(-oa * 1.4) * 22.0 * scale, y + math.sin(-oa * 1.4) * 22.0 * scale
         r.glow.add_circle_fill(sx, sy, 3.4 * scale, (2.95, 2.95, 2.95), 0.95 * alpha, 8)
+    elif ship_id == "hyperion_omega":
+        hull = _xf([(29, 0), (12, 8), (18, 22), (-4, 18), (-18, 12), (-14, 0), (-18, -12), (-4, -18), (18, -22), (12, -8)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.7 * scale, trim_col, alpha)
+        ha = time_sec * 2.8
+        r.glow.add_ring(x, y, 25.0 * scale, 2.4 * scale, trim_col, 0.92 * alpha, 24, ha, ha + 2.2)
+        r.glow.add_ring(x, y, 25.0 * scale, 2.4 * scale, core_col, 0.92 * alpha, 24, ha + math.pi, ha + math.pi + 2.2)
+    elif ship_id in ("glint_01", "prism_11"):
+        hull = _xf([(28, 0), (10, 7), (-14, 17), (-10, 0), (-14, -17), (10, -7)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.3 * scale, trim_col, alpha)
+        if ship_id == "prism_11":
+            r.glow.add_ring(x, y, 20.0 * scale, 1.8 * scale, core_col, 0.85 * alpha, 6, time_sec * 2.0, time_sec * 2.0 + math.tau)
+    elif ship_id in ("anvil_05", "warden_16"):
+        hull = _xf([(21, 9), (15, 19), (-14, 21), (-21, 12), (-21, -12), (-14, -21), (15, -19), (21, -9)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.6 * scale, trim_col, alpha)
+        if ship_id == "warden_16":
+            r.glow.add_ring(x, y, 24.5 * scale, 2.8 * scale, core_col, 0.88 * alpha, 8)
+    elif ship_id in ("vector_07", "tempest_14", "scout_10"):
+        hull = _xf([(26, 0), (8, 9), (-12, 20), (-16, 8), (-12, 0), (-16, -8), (-12, -20), (8, -9)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.2 * scale, trim_col, alpha)
     else:
         hull = _xf([(26, 0), (4, 8), (-16, 22), (-10, 6), (-20, 0), (-10, -6), (-16, -22), (4, -8)], x, y, angle, scale)
         r.solid.add_poly_fill(hull, hull_col, fill_alpha)

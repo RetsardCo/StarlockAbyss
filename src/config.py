@@ -82,18 +82,21 @@ SAVE_PATH = Path(__file__).resolve().parent.parent / "save_data.json"
 
 def default_save_data() -> dict:
     return {
-        "version": 4,
+        "version": 5,
         "aetherium": 180,
-        "starlight_cores": 2,
+        "starlight_cores": 5,
         "gacha_pity_sr": 0,
         "gacha_pity_ssr": 0,
+        "gacha_guaranteed_5star": False,
+        "gacha_banner_idx": 0,
         "selected_ship": "vex_09",
         "display_ships": ["vex_09"],
         "unlocked_paints": ["default", "cyber_cyan", "solar_gold", "nova_coral"],
         "unlocked_skins": ["standard", "valkyrie"],
         "owned_ships": {
             "vex_09": {
-                "stars": 1,
+                "stars": 3,
+                "constellation": 0,
                 "paint": "default",
                 "skin": "standard",
                 "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
@@ -165,6 +168,7 @@ def load_save_data() -> dict:
         if isinstance(sdata, dict):
             sdata.setdefault("paint", "default")
             sdata.setdefault("skin", "standard")
+            sdata.setdefault("constellation", max(0, int(sdata.get("stars", 1)) - 1))
     disp = merged.get("display_ships")
     if not isinstance(disp, list) or not disp:
         merged["display_ships"] = list(owned.keys())[:6] or ["vex_09"]

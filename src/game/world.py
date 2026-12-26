@@ -607,13 +607,15 @@ class GameWorld:
                 self.sound.play("graze", 0.75)
                 self.texts.append(FloatingText(p.x, p.y + 28, "HALO SHIELD", config.UI_MINT, 0.7, 0.7))
 
-        if (p.ship_id == "bastion_vii" or p.upgrades.get("shield_matrix", 0) > 0) and p.shield < 1:
+        shield_cap = 2 if p.ship_id == "warden_16" else 1
+        if (p.ship_id in ("bastion_vii", "warden_16") or p.upgrades.get("shield_matrix", 0) > 0) and p.shield < shield_cap:
             p.shield_regen_timer += dt
-            regen_t = 12.0 if p.ship_id == "bastion_vii" else max(8.5, 16.0 - p.upgrades.get("shield_matrix", 0) * 1.4)
+            regen_t = 10.0 if p.ship_id == "bastion_vii" else (14.0 if p.ship_id == "warden_16" else max(8.5, 16.0 - p.upgrades.get("shield_matrix", 0) * 1.4))
             if p.shield_regen_timer >= regen_t:
                 p.shield_regen_timer = 0.0
-                p.shield = 1
+                p.shield = min(shield_cap, p.shield + 1)
                 self.sound.play("graze", 0.7)
+                self.texts.append(FloatingText(p.x, p.y + 26, "SHIELD REGEN", config.UI_MINT, 0.65, 0.65))
 
         p.angle = math.atan2(mouse_world[1] - p.y, mouse_world[0] - p.x)
 
@@ -630,14 +632,29 @@ class GameWorld:
             self.sound.play("dash", 0.9)
             self.r.particles.burst(p.x, p.y, config.COL_VEX_CORE, count=14, speed_min=90, speed_max=280, size=8.0, life=0.30, shape=3.0)
             if p.ship_id == "umbra_ix":
-                self._radial_explosion(p.x, p.y, 130.0, p.damage * 1.8, (1.85, 0.72, 2.75))
+                for b in self.bullets:
+                    if not b.friendly and b.alive and math.hypot(b.x - p.x, b.y - p.y) <= 150.0:
+                        b.alive = False
+                self._radial_explosion(p.x, p.y, 155.0, p.damage * 2.2, (1.85, 0.72, 2.75))
             elif p.ship_id == "dart_02":
                 for off in (-0.18, 0.0, 0.18):
                     da = p.angle + off
                     self.bullets.append(Bullet(
-                        p.x, p.y, math.cos(da) * 980.0, math.sin(da) * 980.0,
-                        p.damage * 1.25, 5.5, 1.1, True, config.COL_ALLY_RAIL, "rail", pierce=3, crit=True,
+                        p.x, p.y, math.cos(da) * 1020.0, math.sin(da) * 1020.0,
+                        p.damage * 1.4, 5.5, 1.1, True, config.COL_ALLY_RAIL, "rail", pierce=3, crit=True,
                     ))
+            elif p.ship_id == "anvil_05":
+                self._radial_explosion(p.x, p.y, 145.0, p.damage * 1.9, (2.35, 1.35, 0.42))
+            elif p.ship_id == "vector_07":
+                p.ult_active_timer = max(p.ult_active_timer, 1.8)
+            elif p.ship_id == "tempest_14":
+                tgts = sorted(self._all_hostiles(), key=lambda h: math.hypot(h.x - p.x, h.y - p.y))[:3]
+                px0, py0 = p.x, p.y
+                for tgt in tgts:
+                    if math.hypot(tgt.x - px0, tgt.y - py0) <= 340.0:
+                        self.lightning_arcs.append((px0, py0, tgt.x, tgt.y, 0.22))
+                        self._damage_hostile(tgt, p.damage * 1.8, crit=True, source="lightning_aoe")
+                        px0, py0 = tgt.x, tgt.y
 
         if p.dash_timer > 0.0:
             p.dash_timer -= dt
@@ -698,8 +715,8 @@ class GameWorld:
     def _effective_damage(self) -> float:
         p = self.player
         dmg = p.damage
-        if p.ship_id == "kestrel_iv" and math.hypot(p.vx, p.vy) > p.speed * 0.78:
-            dmg *= 1.22
+        if p.ship_id == "kestrel_iv" and math.hypot(p.vx, p.vy) > p.speed * 0.72:
+            dmg *= 1.25
         b_lv = p.upgrades.get("berserk_core", 0)
         if b_lv > 0:
             missing = max(0.0, 1.0 - p.hp / max(1.0, p.max_hp))
@@ -745,10 +762,17 @@ class GameWorld:
             rate *= 1.15
         if p.overcharge_timer > 0.0:
             rate *= 1.25
-        if p.ship_id == "kestrel_iv" and p.ult_active_timer > 0.0:
-            rate *= 2.0
+        if p.ship_id == "kestrel_iv" and math.hypot(p.vx, p.vy) > p.speed * 0.72:
+            rate *= 1.15
+        if p.ult_active_timer > 0.0:
+            if p.ship_id == "kestrel_iv":
+                rate *= 2.2
+            elif p.ship_id == "vector_07":
+                rate *= 1.85
+            elif p.ship_id == "tempest_14":
+                rate *= 1.8
         prev_heat = p.heat
-        if p.overcharge_timer <= 0.0:
+        if p.overcharge_timer <= 0.0 and not (p.ult_active_timer > 0.0 and p.ship_id in ("kestrel_iv", "vector_07", "tempest_14")):
             p.heat = min(100.0, p.heat + 4.0)
             if p.heat >= 100.0:
                 rate *= 0.62
@@ -792,13 +816,64 @@ class GameWorld:
                     col=config.COL_VEX_CORE, kind="bolt", pierce=p.pierce + 1,
                 ))
 
-        if p.ship_id == "seraph_xii" and p.shot_counter % 4 == 0:
-            for side in (-0.28, 0.28):
+        # --- Playstyle-defining Ship Passives on Primary Fire ---
+        if p.ship_id == "seraph_xii" and p.shot_counter % 3 == 0:
+            for side in (-0.26, 0.26):
                 ang = p.angle + side
                 self.bullets.append(Bullet(
-                    x=p.x, y=p.y, vx=math.cos(ang) * 860.0, vy=math.sin(ang) * 860.0,
-                    damage=dmg * 0.85, radius=6.0, life=1.25, friendly=True,
+                    x=p.x, y=p.y, vx=math.cos(ang) * 900.0, vy=math.sin(ang) * 900.0,
+                    damage=dmg * 0.95, radius=6.0, life=1.25, friendly=True,
                     col=config.COL_ALLY_RAIL, kind="bolt", pierce=p.pierce + 1,
+                ))
+        elif p.ship_id == "glint_01" and p.shot_counter % 4 == 0:
+            self.bullets.append(Bullet(
+                x=p.x, y=p.y, vx=math.cos(p.angle) * 1140.0, vy=math.sin(p.angle) * 1140.0,
+                damage=dmg * 1.75, radius=7.0, life=1.15, friendly=True,
+                col=config.COL_ALLY_RAIL, kind="rail", pierce=p.pierce + 2, crit=True,
+            ))
+        elif p.ship_id == "spark_04" and p.shot_counter % 4 == 0:
+            tgts = sorted(self._all_hostiles(), key=lambda h: math.hypot(h.x - p.x, h.y - p.y))[:3]
+            px0, py0 = p.x, p.y
+            for tgt in tgts:
+                if math.hypot(tgt.x - px0, tgt.y - py0) <= 360.0:
+                    self.lightning_arcs.append((px0, py0, tgt.x, tgt.y, 0.20))
+                    self._damage_hostile(tgt, dmg * 1.35, crit=False, source="lightning_aoe")
+                    px0, py0 = tgt.x, tgt.y
+        elif p.ship_id == "scout_10" and p.shot_counter % 6 == 0:
+            self.bullets.append(Bullet(
+                x=p.x, y=p.y, vx=math.cos(p.angle) * 460.0, vy=math.sin(p.angle) * 460.0,
+                damage=dmg * 1.4, radius=6.5, life=2.6, friendly=True,
+                col=config.COL_ALLY_MISSILE, kind="missile", aoe=48.0,
+            ))
+        elif p.ship_id == "prism_11" and p.shot_counter % 5 == 0:
+            for off in (-0.34, -0.14, 0.14, 0.34):
+                ang = p.angle + off
+                self.bullets.append(Bullet(
+                    x=p.x, y=p.y, vx=math.cos(ang) * 1020.0, vy=math.sin(ang) * 1020.0,
+                    damage=dmg * 1.15, radius=6.0, life=1.1, friendly=True,
+                    col=(1.95, 0.85, 2.85), kind="rail", pierce=p.pierce + 2, crit=True,
+                ))
+        elif p.ship_id == "mantis_03" and p.shot_counter % 5 == 0:
+            self.bullets.append(Bullet(
+                x=p.x, y=p.y, vx=math.cos(p.angle) * 620.0, vy=math.sin(p.angle) * 620.0,
+                damage=dmg * 2.1, radius=13.0, life=1.6, friendly=True,
+                col=(2.75, 0.38, 1.25), kind="scythe", pierce=4, crit=True,
+            ))
+        elif p.ship_id == "orrery_prime" and p.shot_counter % 6 == 0:
+            for i in range(4):
+                ang = p.angle + i * (math.tau / 4.0)
+                self.bullets.append(Bullet(
+                    x=p.x, y=p.y, vx=math.cos(ang) * 1080.0, vy=math.sin(ang) * 1080.0,
+                    damage=dmg * 1.45, radius=6.5, life=1.1, friendly=True,
+                    col=config.COL_VEX_GOLD, kind="rail", pierce=4, crit=True,
+                ))
+        elif p.ship_id == "vector_07" and p.ult_active_timer > 0.0 and p.shot_counter % 2 == 0:
+            for side in (-0.32, 0.32):
+                ang = p.angle + side
+                self.bullets.append(Bullet(
+                    x=p.x, y=p.y, vx=math.cos(ang) * 900.0, vy=math.sin(ang) * 900.0,
+                    damage=dmg * 0.9, radius=5.5, life=1.2, friendly=True,
+                    col=(0.38, 2.40, 2.15), kind="bolt", pierce=p.pierce + 1,
                 ))
 
         self.ai.record("rapid_fire", 1.2)
@@ -815,80 +890,166 @@ class GameWorld:
         self._show_banner(ship["ult_name"], config.UI_GOLD, 1.8)
 
         if p.ship_id == "vex_09":
-            self.freeze_timer = 2.6
-            self._radial_explosion(p.x, p.y, 320.0, p.damage * 4.5 * p.ability_pwr, config.COL_VEX_GOLD)
+            self.freeze_timer = 3.0
+            self._radial_explosion(p.x, p.y, 350.0, p.damage * 5.2 * p.ability_pwr, config.COL_VEX_GOLD)
         elif p.ship_id == "kestrel_iv":
-            p.ult_active_timer = 4.0
+            p.ult_active_timer = 4.5
+            p.heat = 0.0
+            self.r.particles.burst(p.x, p.y, (2.40, 0.55, 0.42), count=28, speed_min=120, speed_max=420, size=10.0, life=0.45, shape=3.0, ring=True)
         elif p.ship_id == "bastion_vii":
-            p.shield = 2
+            p.shield = max(p.shield, 2)
             converted = 0
             for b in self.bullets:
                 if not b.friendly and b.alive:
                     b.friendly = True
-                    b.vx = -b.vx * 1.8
-                    b.vy = -b.vy * 1.8
-                    b.damage = p.damage * 2.2
+                    b.vx = -b.vx * 2.0
+                    b.vy = -b.vy * 2.0
+                    b.damage = p.damage * 2.6 * p.ability_pwr
                     b.col = config.COL_ALLY_CRIT
                     converted += 1
-            self._radial_explosion(p.x, p.y, 260.0, p.damage * 3.0 + converted * 4.0, config.COL_SHIELD)
+            self._radial_explosion(p.x, p.y, 280.0, p.damage * 3.5 + converted * 5.0, config.COL_SHIELD)
         elif p.ship_id == "seraph_xii":
-            for i in range(12):
-                ang = p.angle + i * (math.tau / 12.0)
+            for i in range(16):
+                ang = p.angle + i * (math.tau / 16.0)
                 self.bullets.append(Bullet(
-                    x=p.x, y=p.y, vx=math.cos(ang) * 1180.0, vy=math.sin(ang) * 1180.0,
-                    damage=p.damage * 4.2 * p.ability_pwr, radius=8.5, life=1.1,
-                    friendly=True, col=config.COL_ALLY_RAIL, kind="rail", pierce=6, crit=True,
+                    x=p.x, y=p.y, vx=math.cos(ang) * 1220.0, vy=math.sin(ang) * 1220.0,
+                    damage=p.damage * 4.5 * p.ability_pwr, radius=8.5, life=1.15,
+                    friendly=True, col=config.COL_ALLY_RAIL, kind="rail", pierce=7, crit=True,
                 ))
         elif p.ship_id == "solaris_00":
-            self.singularities.append(Singularity(p.x, p.y, 260.0, 2.2, p.damage * 4.0 * p.ability_pwr, True))
-            self._radial_explosion(p.x, p.y, 340.0, p.damage * 5.0 * p.ability_pwr, config.COL_VEX_GOLD)
-        elif p.ship_id == "umbra_ix":
-            tx = p.x + math.cos(p.angle) * 180.0
-            ty = p.y + math.sin(p.angle) * 180.0
-            self.singularities.append(Singularity(tx, ty, 240.0, 4.2, p.damage * 5.0 * p.ability_pwr, True))
-        elif p.ship_id == "dart_02":
-            for i in range(18):
-                ang = p.angle + (i - 8.5) * 0.11
+            self.singularities.append(Singularity(p.x, p.y, 290.0, 2.8, p.damage * 4.8 * p.ability_pwr, True))
+            self._radial_explosion(p.x, p.y, 380.0, p.damage * 5.6 * p.ability_pwr, config.COL_VEX_GOLD)
+            for i in range(8):
+                ang = p.angle + i * (math.tau / 8.0)
                 self.bullets.append(Bullet(
-                    p.x, p.y, math.cos(ang) * 1120.0, math.sin(ang) * 1120.0,
-                    p.damage * 2.4 * p.ability_pwr, 6.0, 1.2, True, config.COL_ALLY_RAIL, "rail", pierce=4, crit=True,
+                    p.x, p.y, math.cos(ang) * 480.0, math.sin(ang) * 480.0,
+                    p.damage * 2.4 * p.ability_pwr, 7.0, 2.8, True, config.COL_VEX_GOLD, "missile", aoe=64.0,
+                ))
+        elif p.ship_id == "umbra_ix":
+            tx = p.x + math.cos(p.angle) * 185.0
+            ty = p.y + math.sin(p.angle) * 185.0
+            self.singularities.append(Singularity(tx, ty, 270.0, 4.8, p.damage * 5.6 * p.ability_pwr, True))
+            for i in range(6):
+                ang = p.angle + (i - 2.5) * 0.14
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1160.0, math.sin(ang) * 1160.0,
+                    p.damage * 3.2 * p.ability_pwr, 8.0, 1.1, True, (1.85, 0.72, 2.75), "rail", pierce=6, crit=True,
+                ))
+        elif p.ship_id == "dart_02":
+            p.dash_cd = 0.0
+            for i in range(20):
+                ang = p.angle + (i - 9.5) * 0.095
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1160.0, math.sin(ang) * 1160.0,
+                    p.damage * 2.6 * p.ability_pwr, 6.2, 1.25, True, config.COL_ALLY_RAIL, "rail", pierce=5, crit=True,
                 ))
         elif p.ship_id == "spark_04":
-            targets = sorted(self._all_hostiles(), key=lambda h: math.hypot(h.x - p.x, h.y - p.y))[:8]
+            for b in self.bullets:
+                if not b.friendly and b.alive and math.hypot(b.x - p.x, b.y - p.y) <= 220.0:
+                    b.alive = False
+            targets = sorted(self._all_hostiles(), key=lambda h: math.hypot(h.x - p.x, h.y - p.y))[:12]
             prev_x, prev_y = p.x, p.y
             for tgt in targets:
-                self.lightning_arcs.append((prev_x, prev_y, tgt.x, tgt.y, 0.35))
-                self._damage_hostile(tgt, p.damage * 5.2 * p.ability_pwr, crit=True, source="lightning_aoe")
+                self.lightning_arcs.append((prev_x, prev_y, tgt.x, tgt.y, 0.40))
+                self._damage_hostile(tgt, p.damage * 5.6 * p.ability_pwr, crit=True, source="lightning_aoe")
                 prev_x, prev_y = tgt.x, tgt.y
-            self._radial_explosion(p.x, p.y, 240.0, p.damage * 3.0 * p.ability_pwr, config.COL_ALLY_LIGHTNING)
+            self._radial_explosion(p.x, p.y, 260.0, p.damage * 3.4 * p.ability_pwr, config.COL_ALLY_LIGHTNING)
         elif p.ship_id == "pulse_08":
             for b in self.bullets:
                 if not b.friendly:
                     b.alive = False
-            self._radial_explosion(p.x, p.y, 380.0, p.damage * 5.4 * p.ability_pwr, (2.65, 0.85, 0.45))
+            p.overcharge_timer = max(p.overcharge_timer, 2.5)
+            self._radial_explosion(p.x, p.y, 420.0, p.damage * 6.0 * p.ability_pwr, (2.65, 0.85, 0.45))
         elif p.ship_id == "hive_06":
+            for i in range(16):
+                ang = p.angle + i * (math.tau / 16.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 480.0, math.sin(ang) * 480.0,
+                    p.damage * 2.4 * p.ability_pwr, 7.2, 3.4, True, (0.45, 2.55, 1.35), "missile", aoe=64.0,
+                ))
+        elif p.ship_id == "mantis_03":
+            p.overcharge_timer = max(p.overcharge_timer, 2.8)
             for i in range(12):
                 ang = p.angle + i * (math.tau / 12.0)
                 self.bullets.append(Bullet(
-                    p.x, p.y, math.cos(ang) * 460.0, math.sin(ang) * 460.0,
-                    p.damage * 2.2 * p.ability_pwr, 7.0, 3.2, True, (0.45, 2.55, 1.35), "missile", aoe=60.0,
-                ))
-        elif p.ship_id == "mantis_03":
-            for i in range(8):
-                ang = p.angle + i * (math.tau / 8.0)
-                self.bullets.append(Bullet(
-                    p.x, p.y, math.cos(ang) * 520.0, math.sin(ang) * 520.0,
-                    p.damage * 3.8 * p.ability_pwr, 15.0, 2.2, True, (2.75, 0.38, 1.25), "scythe", pierce=6, crit=True,
+                    p.x, p.y, math.cos(ang) * 560.0, math.sin(ang) * 560.0,
+                    p.damage * 4.2 * p.ability_pwr, 15.5, 2.4, True, (2.75, 0.38, 1.25), "scythe", pierce=7, crit=True,
                 ))
         elif p.ship_id == "orrery_prime":
-            self.freeze_timer = 1.8
-            p.shield = max(p.shield, 1)
-            for i in range(8):
-                ang = p.angle + i * (math.tau / 8.0)
+            self.freeze_timer = 2.4
+            p.shield = max(p.shield, 2)
+            for b in self.bullets:
+                if not b.friendly:
+                    b.alive = False
+            for i in range(12):
+                ang = p.angle + i * (math.tau / 12.0)
                 self.bullets.append(Bullet(
-                    p.x, p.y, math.cos(ang) * 1160.0, math.sin(ang) * 1160.0,
-                    p.damage * 4.4 * p.ability_pwr, 8.5, 1.15, True, config.COL_VEX_GOLD, "rail", pierce=6, crit=True,
+                    p.x, p.y, math.cos(ang) * 1200.0, math.sin(ang) * 1200.0,
+                    p.damage * 4.8 * p.ability_pwr, 9.0, 1.2, True, config.COL_VEX_GOLD, "rail", pierce=7, crit=True,
                 ))
+        elif p.ship_id == "hyperion_omega":
+            self.freeze_timer = 2.6
+            for b in self.bullets:
+                if not b.friendly:
+                    b.alive = False
+            self.singularities.append(Singularity(p.x, p.y, 310.0, 3.4, p.damage * 5.4 * p.ability_pwr, True))
+            for i in range(16):
+                ang = p.angle + i * (math.tau / 16.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1240.0, math.sin(ang) * 1240.0,
+                    p.damage * 5.0 * p.ability_pwr, 9.5, 1.25, True, config.COL_VEX_GOLD, "rail", pierce=8, crit=True,
+                ))
+        elif p.ship_id == "glint_01":
+            for i in range(7):
+                ang = p.angle + (i - 3) * 0.11
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1180.0, math.sin(ang) * 1180.0,
+                    p.damage * 4.0 * p.ability_pwr, 7.8, 1.15, True, config.COL_ALLY_RAIL, "rail", pierce=6, crit=True,
+                ))
+        elif p.ship_id == "anvil_05":
+            p.shield = max(p.shield, 2)
+            for b in self.bullets:
+                if not b.friendly and b.alive and math.hypot(b.x - p.x, b.y - p.y) <= 260.0:
+                    b.alive = False
+            self._radial_explosion(p.x, p.y, 200.0, p.damage * 3.5 * p.ability_pwr, (2.80, 1.95, 0.55))
+            self._radial_explosion(p.x, p.y, 360.0, p.damage * 5.2 * p.ability_pwr, (2.45, 1.35, 0.42))
+        elif p.ship_id == "vector_07":
+            p.ult_active_timer = 4.0
+            p.heat = 0.0
+            self.r.particles.burst(p.x, p.y, (0.38, 2.40, 2.15), count=28, speed_min=110, speed_max=380, size=10.0, life=0.45, shape=3.0, ring=True)
+        elif p.ship_id == "scout_10":
+            for i in range(10):
+                ang = p.angle + i * (math.tau / 10.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 460.0, math.sin(ang) * 460.0,
+                    p.damage * 2.7 * p.ability_pwr, 7.0, 3.2, True, config.COL_ALLY_MISSILE, "missile", aoe=62.0,
+                ))
+        elif p.ship_id == "prism_11":
+            self.singularities.append(Singularity(p.x + math.cos(p.angle) * 150.0, p.y + math.sin(p.angle) * 150.0, 200.0, 2.5, p.damage * 3.4 * p.ability_pwr, True))
+            for i in range(14):
+                ang = p.angle + i * (math.tau / 14.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1180.0, math.sin(ang) * 1180.0,
+                    p.damage * 4.1 * p.ability_pwr, 8.2, 1.15, True, (1.95, 0.85, 2.85), "rail", pierce=6, crit=True,
+                ))
+        elif p.ship_id == "tempest_14":
+            p.ult_active_timer = 3.5
+            for b in self.bullets:
+                if not b.friendly and b.alive and math.hypot(b.x - p.x, b.y - p.y) <= 210.0:
+                    b.alive = False
+            targets = sorted(self._all_hostiles(), key=lambda h: math.hypot(h.x - p.x, h.y - p.y))[:8]
+            px0, py0 = p.x, p.y
+            for tgt in targets:
+                self.lightning_arcs.append((px0, py0, tgt.x, tgt.y, 0.36))
+                self._damage_hostile(tgt, p.damage * 4.8 * p.ability_pwr, crit=True, source="lightning_aoe")
+                px0, py0 = tgt.x, tgt.y
+        elif p.ship_id == "warden_16":
+            p.shield = max(p.shield, 3)
+            p.hp = min(p.max_hp, p.hp + p.max_hp * 0.15)
+            for b in self.bullets:
+                if not b.friendly:
+                    b.alive = False
+            self._radial_explosion(p.x, p.y, 380.0, p.damage * 4.8 * p.ability_pwr, config.COL_SHIELD)
 
     def _update_subweapons(self, dt: float) -> None:
         p = self.player
@@ -2339,19 +2500,23 @@ class GameWorld:
             for side in (-0.8, 0.8):
                 a = random.uniform(0, math.tau) + side
                 self.bullets.append(Bullet(
-                    h.x, h.y, math.cos(a) * 440.0, math.sin(a) * 440.0,
-                    p.damage * 1.0, 6.0, 1.9, True, config.COL_VEX_GOLD, "missile",
+                    h.x, h.y, math.cos(a) * 460.0, math.sin(a) * 460.0,
+                    p.damage * 1.2, 6.2, 2.1, True, config.COL_VEX_GOLD, "missile",
                 ))
         elif p.ship_id == "pulse_08":
-            self._radial_explosion(h.x, h.y, 125.0, p.damage * 1.15, (2.65, 0.82, 0.45))
+            self._radial_explosion(h.x, h.y, 138.0, p.damage * 1.35, (2.65, 0.82, 0.45))
         elif p.ship_id == "hive_06":
-            a = random.uniform(0, math.tau)
-            self.bullets.append(Bullet(
-                h.x, h.y, math.cos(a) * 420.0, math.sin(a) * 420.0,
-                p.damage * 1.15, 6.0, 2.2, True, (0.45, 2.55, 1.35), "missile",
-            ))
+            for off in (-0.6, 0.6):
+                a = random.uniform(0, math.tau) + off
+                self.bullets.append(Bullet(
+                    h.x, h.y, math.cos(a) * 440.0, math.sin(a) * 440.0,
+                    p.damage * 1.15, 6.0, 2.4, True, (0.45, 2.55, 1.35), "missile",
+                ))
         elif p.ship_id == "mantis_03":
-            p.ult_charge = min(100.0, p.ult_charge + 3.5)
+            p.ult_charge = min(100.0, p.ult_charge + 5.0)
+        elif p.ship_id == "hyperion_omega":
+            p.hp = min(p.max_hp, p.hp + 2.0)
+            self.r.particles.burst(h.x, h.y, config.COL_VEX_GOLD, count=8, speed_min=50, speed_max=170, size=6.0, life=0.25, shape=3.0)
 
         if isinstance(h, Boss):
             self.score += int(h.score_val * p.combo_mult)

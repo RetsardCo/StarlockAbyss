@@ -51,283 +51,288 @@ WINGMATE_ROLE_BONUSES: dict[str, tuple[str, dict]] = {
     "ARCHITECT":   ("+4% Luck",        {"luck": 0.04}),
 }
 
+# ===========================================================================
+# 1B. TWENTY GENSHIN-TIERED PLAYABLE SHIPS (3-STAR R / 4-STAR SR / 5-STAR SSR)
+# ===========================================================================
 SHIPS: dict[str, dict] = {
+    # --- 3-STAR (R) STANDARD FLEET (8 SHIPS) ---
     "vex_09": {
-        "id": "vex_09",
-        "name": "VEX-09 CLOCKBREAKER",
-        "short": "VEX-09",
-        "tier": "R",
-        "role": "CHRONO",
-        "unlock_cost": 0,
-        "hp": 122,
-        "speed": 345.0,
-        "damage": 18.0,
-        "fire_rate": 3.6,
-        "crit": 0.14,
-        "passive_name": "CHRONO GRAZE",
-        "passive_short": "Graze +25% Ult",
-        "ult_name": "CHRONO FRACTURE",
-        "ult_short": "2.6s Time Freeze + Nova",
-        "accent_hdr": (2.15, 1.55, 0.42),
-        "core_hdr": (0.55, 1.95, 2.55),
+        "id": "vex_09", "name": "VEX-09 CLOCKBREAKER", "short": "VEX-09", "tier": "R", "rarity_stars": 3, "role": "CHRONO",
+        "hp": 116, "speed": 342.0, "damage": 17.5, "fire_rate": 3.5, "crit": 0.13,
+        "passive_name": "CHRONO GRAZE", "passive_short": "2x Graze Ult + Bullet Slow",
+        "ult_name": "CHRONO FRACTURE", "ult_short": "3.0s Time Freeze + Nova",
+        "accent_hdr": (2.15, 1.55, 0.42), "core_hdr": (0.55, 1.95, 2.55),
     },
     "kestrel_iv": {
-        "id": "kestrel_iv",
-        "name": "KESTREL-IV VIPER",
-        "short": "KESTREL-IV",
-        "tier": "R",
-        "role": "INTERCEPTOR",
-        "unlock_cost": 350,
-        "hp": 104,
-        "speed": 385.0,
-        "damage": 16.5,
-        "fire_rate": 4.3,
-        "crit": 0.15,
-        "passive_name": "SLIPSTREAM",
-        "passive_short": "+22% Dmg at Max Spd",
-        "ult_name": "OVERDRIVE BARRAGE",
-        "ult_short": "4s Triple Hyper-Fire",
-        "accent_hdr": (2.40, 0.55, 0.42),
-        "core_hdr": (2.55, 1.45, 0.35),
+        "id": "kestrel_iv", "name": "KESTREL-IV VIPER", "short": "KESTREL-IV", "tier": "R", "rarity_stars": 3, "role": "INTERCEPTOR",
+        "hp": 100, "speed": 384.0, "damage": 16.0, "fire_rate": 4.3, "crit": 0.15,
+        "passive_name": "SLIPSTREAM", "passive_short": "+25% Dmg & ROF at Max Spd",
+        "ult_name": "OVERDRIVE BARRAGE", "ult_short": "4.5s Hyper-Fire + Zero Heat",
+        "accent_hdr": (2.40, 0.55, 0.42), "core_hdr": (2.55, 1.45, 0.35),
     },
     "bastion_vii": {
-        "id": "bastion_vii",
-        "name": "BASTION-VII AEGIS",
-        "short": "BASTION-VII",
-        "tier": "R",
-        "role": "FORTRESS",
-        "unlock_cost": 400,
-        "hp": 158,
-        "speed": 305.0,
-        "damage": 20.0,
-        "fire_rate": 3.1,
-        "crit": 0.10,
-        "passive_name": "AEGIS CAPACITOR",
-        "passive_short": "Auto-Shield every 12s",
-        "ult_name": "AEGIS REFLECTION",
-        "ult_short": "Clear Bullets -> Bolts",
-        "accent_hdr": (0.35, 2.35, 1.45),
-        "core_hdr": (2.35, 1.90, 0.42),
-    },
-    "seraph_xii": {
-        "id": "seraph_xii",
-        "name": "SERAPH-XII PRISM",
-        "short": "SERAPH-XII",
-        "tier": "SR",
-        "role": "ARTILLERY",
-        "unlock_cost": 550,
-        "hp": 116,
-        "speed": 338.0,
-        "damage": 19.5,
-        "fire_rate": 3.4,
-        "crit": 0.16,
-        "passive_name": "PRISMATIC SPLIT",
-        "passive_short": "4th Shot Splits x3",
-        "ult_name": "REFRACTION LANCE",
-        "ult_short": "12-Beam Starburst",
-        "accent_hdr": (0.48, 2.25, 2.65),
-        "core_hdr": (1.85, 0.95, 2.65),
-    },
-    "solaris_00": {
-        "id": "solaris_00",
-        "name": "SOLARIS-00 VALKYRIE",
-        "short": "SOLARIS-00",
-        "tier": "SSR",
-        "role": "SOLAR",
-        "unlock_cost": 750,
-        "hp": 132,
-        "speed": 355.0,
-        "damage": 20.5,
-        "fire_rate": 3.6,
-        "crit": 0.17,
-        "passive_name": "CORONAL EMBERS",
-        "passive_short": "Kills Spawn 2 Seekers",
-        "ult_name": "SUPERNOVA DESCENT",
-        "ult_short": "Gravity Pull + Blast",
-        "accent_hdr": (2.65, 1.95, 0.42),
-        "core_hdr": (2.75, 2.60, 2.20),
-    },
-    "umbra_ix": {
-        "id": "umbra_ix",
-        "name": "UMBRA-IX PHANTOM",
-        "short": "UMBRA-IX",
-        "tier": "SSR",
-        "role": "VOID",
-        "unlock_cost": 750,
-        "hp": 114,
-        "speed": 378.0,
-        "damage": 19.5,
-        "fire_rate": 3.7,
-        "crit": 0.21,
-        "passive_name": "PHASE ECHO",
-        "passive_short": "Dash Triggers Void Burst",
-        "ult_name": "ECLIPSE SINGULARITY",
-        "ult_short": "Black Hole Shredder",
-        "accent_hdr": (1.85, 0.72, 2.75),
-        "core_hdr": (0.55, 2.25, 2.65),
+        "id": "bastion_vii", "name": "BASTION-VII AEGIS", "short": "BASTION-VII", "tier": "R", "rarity_stars": 3, "role": "FORTRESS",
+        "hp": 158, "speed": 300.0, "damage": 19.5, "fire_rate": 3.0, "crit": 0.10,
+        "passive_name": "AEGIS CAPACITOR", "passive_short": "Auto-Shield every 10s",
+        "ult_name": "AEGIS REFLECTION", "ult_short": "+2 Shield & Reflect Bullets",
+        "accent_hdr": (0.35, 2.35, 1.45), "core_hdr": (2.35, 1.90, 0.42),
     },
     "dart_02": {
-        "id": "dart_02",
-        "name": "DART-02 NEEDLE",
-        "short": "DART-02",
-        "tier": "R",
-        "role": "INTERCEPTOR",
-        "unlock_cost": 380,
-        "hp": 102,
-        "speed": 390.0,
-        "damage": 16.0,
-        "fire_rate": 4.4,
-        "crit": 0.18,
-        "passive_name": "AFTERIMAGE DART",
-        "passive_short": "Dash Fires 3 Piercers",
-        "ult_name": "NEEDLE VOLLEY",
-        "ult_short": "18-Dart Fan Barrage",
-        "accent_hdr": (0.42, 2.45, 2.85),
-        "core_hdr": (2.85, 2.85, 2.95),
+        "id": "dart_02", "name": "DART-02 NEEDLE", "short": "DART-02", "tier": "R", "rarity_stars": 3, "role": "INTERCEPTOR",
+        "hp": 98, "speed": 392.0, "damage": 15.5, "fire_rate": 4.5, "crit": 0.17,
+        "passive_name": "AFTERIMAGE DART", "passive_short": "Dash Fires 3 Crit Piercers",
+        "ult_name": "NEEDLE VOLLEY", "ult_short": "20-Dart Fan + Reset Dash",
+        "accent_hdr": (0.42, 2.45, 2.85), "core_hdr": (2.85, 2.85, 2.95),
+    },
+    "glint_01": {
+        "id": "glint_01", "name": "GLINT-01 LANCER", "short": "GLINT-01", "tier": "R", "rarity_stars": 3, "role": "ARTILLERY",
+        "hp": 108, "speed": 346.0, "damage": 18.5, "fire_rate": 3.4, "crit": 0.15,
+        "passive_name": "PIERCE LENS", "passive_short": "+1 Pierce, 4th Shot Rail",
+        "ult_name": "RAIL SPEAR", "ult_short": "7-Beam Piercing Rail Fan",
+        "accent_hdr": (0.65, 2.15, 2.75), "core_hdr": (2.70, 2.70, 2.95),
+    },
+    "anvil_05": {
+        "id": "anvil_05", "name": "ANVIL-05 TITAN", "short": "ANVIL-05", "tier": "R", "rarity_stars": 3, "role": "FORTRESS",
+        "hp": 166, "speed": 292.0, "damage": 21.0, "fire_rate": 2.9, "crit": 0.09,
+        "passive_name": "REACTIVE ARMOR", "passive_short": "+15% Armor & Dash Slam AoE",
+        "ult_name": "SEISMIC NOVA", "ult_short": "+2 Shield + Twin Quake Ring",
+        "accent_hdr": (2.35, 1.35, 0.42), "core_hdr": (2.80, 1.95, 0.55),
+    },
+    "vector_07": {
+        "id": "vector_07", "name": "VECTOR-07 DRIFT", "short": "VECTOR-07", "tier": "R", "rarity_stars": 3, "role": "CHRONO",
+        "hp": 110, "speed": 372.0, "damage": 16.5, "fire_rate": 4.0, "crit": 0.14,
+        "passive_name": "PHASE THRUST", "passive_short": "-25% Dash CD & Dash Surge",
+        "ult_name": "DRIFT BARRAGE", "ult_short": "4.0s Hyper-Drift + Side Bolts",
+        "accent_hdr": (0.38, 2.40, 2.15), "core_hdr": (2.10, 2.85, 2.55),
+    },
+    "scout_10": {
+        "id": "scout_10", "name": "SCOUT-10 SEEKER", "short": "SCOUT-10", "tier": "R", "rarity_stars": 3, "role": "CARRIER",
+        "hp": 112, "speed": 358.0, "damage": 16.0, "fire_rate": 3.8, "crit": 0.14,
+        "passive_name": "SALVAGE RADAR", "passive_short": "+30% Mag, 6th Shot Seeker",
+        "ult_name": "SEEKER POD", "ult_short": "10 Homing Cluster Missiles",
+        "accent_hdr": (0.55, 2.35, 1.25), "core_hdr": (2.45, 2.65, 0.85),
+    },
+
+    # --- 4-STAR (SR) FEATURED RATE-UP FLEET (7 SHIPS) ---
+    "seraph_xii": {
+        "id": "seraph_xii", "name": "SERAPH-XII PRISM", "short": "SERAPH-XII", "tier": "SR", "rarity_stars": 4, "role": "ARTILLERY",
+        "hp": 122, "speed": 342.0, "damage": 20.5, "fire_rate": 3.5, "crit": 0.17,
+        "passive_name": "PRISMATIC SPLIT", "passive_short": "3rd Shot Splits x3 Pierce",
+        "ult_name": "REFRACTION LANCE", "ult_short": "16-Beam Prismatic Starburst",
+        "accent_hdr": (0.48, 2.25, 2.65), "core_hdr": (1.85, 0.95, 2.65),
     },
     "spark_04": {
-        "id": "spark_04",
-        "name": "SPARK-04 TESLA",
-        "short": "SPARK-04",
-        "tier": "SR",
-        "role": "ARC",
-        "unlock_cost": 460,
-        "hp": 118,
-        "speed": 348.0,
-        "damage": 17.5,
-        "fire_rate": 3.9,
-        "crit": 0.14,
-        "passive_name": "ARC CONDUIT",
-        "passive_short": "5th Shot Chains Arcs",
-        "ult_name": "STORM OVERLOAD",
-        "ult_short": "8-Target Chain Nova",
-        "accent_hdr": (0.65, 2.20, 2.95),
-        "core_hdr": (2.65, 2.40, 0.65),
+        "id": "spark_04", "name": "SPARK-04 TESLA", "short": "SPARK-04", "tier": "SR", "rarity_stars": 4, "role": "ARC",
+        "hp": 124, "speed": 352.0, "damage": 19.0, "fire_rate": 4.0, "crit": 0.15,
+        "passive_name": "ARC CONDUIT", "passive_short": "4th Shot Chains 3 Arcs",
+        "ult_name": "STORM OVERLOAD", "ult_short": "12-Target Lightning + EMP",
+        "accent_hdr": (0.65, 2.20, 2.95), "core_hdr": (2.65, 2.40, 0.65),
     },
     "pulse_08": {
-        "id": "pulse_08",
-        "name": "PULSE-08 SONIC",
-        "short": "PULSE-08",
-        "tier": "SR",
-        "role": "BREAKER",
-        "unlock_cost": 520,
-        "hp": 136,
-        "speed": 326.0,
-        "damage": 20.5,
-        "fire_rate": 3.2,
-        "crit": 0.12,
-        "passive_name": "SHOCKWAVE RIM",
-        "passive_short": "Kills Emit Blast Ring",
-        "ult_name": "RESONANCE SHATTER",
-        "ult_short": "Radial Shock + Clear",
-        "accent_hdr": (2.65, 0.82, 0.45),
-        "core_hdr": (2.85, 2.20, 0.85),
+        "id": "pulse_08", "name": "PULSE-08 SONIC", "short": "PULSE-08", "tier": "SR", "rarity_stars": 4, "role": "BREAKER",
+        "hp": 142, "speed": 332.0, "damage": 21.5, "fire_rate": 3.3, "crit": 0.13,
+        "passive_name": "SHOCKWAVE RIM", "passive_short": "Kills Detonate Sonic Ring",
+        "ult_name": "RESONANCE SHATTER", "ult_short": "Clear Screen + 420px Blast",
+        "accent_hdr": (2.65, 0.82, 0.45), "core_hdr": (2.85, 2.20, 0.85),
     },
     "hive_06": {
-        "id": "hive_06",
-        "name": "HIVE-06 SWARM",
-        "short": "HIVE-06",
-        "tier": "SR",
-        "role": "CARRIER",
-        "unlock_cost": 620,
-        "hp": 130,
-        "speed": 332.0,
-        "damage": 17.0,
-        "fire_rate": 3.6,
-        "crit": 0.13,
-        "passive_name": "DRONE HANGAR",
-        "passive_short": "Auto-Deploys Seekers",
-        "ult_name": "SWARM RELEASE",
-        "ult_short": "12-Drone Homing Blitz",
-        "accent_hdr": (0.45, 2.55, 1.35),
-        "core_hdr": (1.95, 2.85, 0.65),
+        "id": "hive_06", "name": "HIVE-06 SWARM", "short": "HIVE-06", "tier": "SR", "rarity_stars": 4, "role": "CARRIER",
+        "hp": 136, "speed": 338.0, "damage": 18.5, "fire_rate": 3.7, "crit": 0.14,
+        "passive_name": "DRONE HANGAR", "passive_short": "Kills Deploy 2 Seekers",
+        "ult_name": "SWARM RELEASE", "ult_short": "16-Drone Homing Blitz",
+        "accent_hdr": (0.45, 2.55, 1.35), "core_hdr": (1.95, 2.85, 0.65),
+    },
+    "prism_11": {
+        "id": "prism_11", "name": "PRISM-11 MIRAGE", "short": "PRISM-11", "tier": "SR", "rarity_stars": 4, "role": "ARTILLERY",
+        "hp": 120, "speed": 354.0, "damage": 20.0, "fire_rate": 3.8, "crit": 0.18,
+        "passive_name": "REFRACT ECHO", "passive_short": "+8% Crit, 5th Shot X-Lance",
+        "ult_name": "MIRAGE RING", "ult_short": "14-Beam Star + Prism Well",
+        "accent_hdr": (1.95, 0.85, 2.85), "core_hdr": (0.75, 2.45, 2.95),
+    },
+    "tempest_14": {
+        "id": "tempest_14", "name": "TEMPEST-14 GALE", "short": "TEMPEST-14", "tier": "SR", "rarity_stars": 4, "role": "ARC",
+        "hp": 126, "speed": 376.0, "damage": 18.8, "fire_rate": 4.3, "crit": 0.16,
+        "passive_name": "STORM SURGE", "passive_short": "+12% Spd/ROF & Dash Arc",
+        "ult_name": "CYCLONE ARC", "ult_short": "8-Bolt Chain + 3.5s Hyper",
+        "accent_hdr": (0.42, 2.55, 2.65), "core_hdr": (2.45, 2.85, 2.95),
+    },
+    "warden_16": {
+        "id": "warden_16", "name": "WARDEN-16 CITADEL", "short": "WARDEN-16", "tier": "SR", "rarity_stars": 4, "role": "FORTRESS",
+        "hp": 174, "speed": 308.0, "damage": 22.0, "fire_rate": 3.2, "crit": 0.12,
+        "passive_name": "BULWARK CORE", "passive_short": "+2 Start Shield + Auto-Regen",
+        "ult_name": "FORTRESS DOME", "ult_short": "+3 Shield + Heal + Clear Nova",
+        "accent_hdr": (0.35, 2.45, 1.85), "core_hdr": (2.65, 2.25, 0.65),
+    },
+
+    # --- 5-STAR (SSR) LIMITED BANNER LEGENDS (5 SHIPS) ---
+    "solaris_00": {
+        "id": "solaris_00", "name": "SOLARIS-00 VALKYRIE", "short": "SOLARIS-00", "tier": "SSR", "rarity_stars": 5, "role": "SOLAR",
+        "hp": 144, "speed": 366.0, "damage": 23.5, "fire_rate": 3.9, "crit": 0.20,
+        "passive_name": "CORONAL EMBERS", "passive_short": "Kills Spawn 2 Solar Seekers",
+        "ult_name": "SUPERNOVA DESCENT", "ult_short": "Vortex + Nova + 8 Flares",
+        "accent_hdr": (2.65, 1.95, 0.42), "core_hdr": (2.75, 2.60, 2.20),
+    },
+    "umbra_ix": {
+        "id": "umbra_ix", "name": "UMBRA-IX PHANTOM", "short": "UMBRA-IX", "tier": "SSR", "rarity_stars": 5, "role": "VOID",
+        "hp": 126, "speed": 388.0, "damage": 22.5, "fire_rate": 3.9, "crit": 0.24,
+        "passive_name": "PHASE ECHO", "passive_short": "Dash Void Blast Clears Bullets",
+        "ult_name": "ECLIPSE SINGULARITY", "ult_short": "Black Hole + 6 Void Lances",
+        "accent_hdr": (1.85, 0.72, 2.75), "core_hdr": (0.55, 2.25, 2.65),
     },
     "mantis_03": {
-        "id": "mantis_03",
-        "name": "MANTIS-03 REAPER",
-        "short": "MANTIS-03",
-        "tier": "SSR",
-        "role": "ASSASSIN",
-        "unlock_cost": 680,
-        "hp": 108,
-        "speed": 382.0,
-        "damage": 21.0,
-        "fire_rate": 3.5,
-        "crit": 0.23,
-        "passive_name": "EXECUTION BLADE",
-        "passive_short": "+35% Dmg vs <50% HP",
-        "ult_name": "SCYTHE VORTEX",
-        "ult_short": "8-Scythe Plasma Spiral",
-        "accent_hdr": (2.75, 0.38, 1.25),
-        "core_hdr": (2.85, 0.95, 1.95),
+        "id": "mantis_03", "name": "MANTIS-03 REAPER", "short": "MANTIS-03", "tier": "SSR", "rarity_stars": 5, "role": "ASSASSIN",
+        "hp": 120, "speed": 392.0, "damage": 24.0, "fire_rate": 3.8, "crit": 0.26,
+        "passive_name": "EXECUTION BLADE", "passive_short": "5th Shot Scythe + Kill Ult",
+        "ult_name": "SCYTHE VORTEX", "ult_short": "12-Scythe Spiral + Overcharge",
+        "accent_hdr": (2.75, 0.38, 1.25), "core_hdr": (2.85, 0.95, 1.95),
     },
     "orrery_prime": {
-        "id": "orrery_prime",
-        "name": "ORRERY-PRIME",
-        "short": "ORRERY-PRIME",
-        "tier": "SSR",
-        "role": "ARCHITECT",
-        "unlock_cost": 900,
-        "hp": 128,
-        "speed": 352.0,
-        "damage": 19.5,
-        "fire_rate": 3.7,
-        "crit": 0.18,
-        "passive_name": "ORBITAL RESONANCE",
-        "passive_short": "+15% Ult & Luck Aura",
-        "ult_name": "CELESTIAL CONVERGE",
-        "ult_short": "Freeze + 8-Beam Star",
-        "accent_hdr": (2.65, 2.05, 0.72),
-        "core_hdr": (0.72, 2.45, 2.95),
+        "id": "orrery_prime", "name": "ORRERY-PRIME", "short": "ORRERY-PRIME", "tier": "SSR", "rarity_stars": 5, "role": "ARCHITECT",
+        "hp": 140, "speed": 362.0, "damage": 22.5, "fire_rate": 4.0, "crit": 0.21,
+        "passive_name": "ORBITAL RESONANCE", "passive_short": "+20% Ult/Luck & Star Pulse",
+        "ult_name": "CELESTIAL CONVERGE", "ult_short": "Freeze + Clear + 12-Ray Star",
+        "accent_hdr": (2.65, 2.05, 0.72), "core_hdr": (0.72, 2.45, 2.95),
+    },
+    "hyperion_omega": {
+        "id": "hyperion_omega", "name": "HYPERION-OMEGA", "short": "HYPERION-X", "tier": "SSR", "rarity_stars": 5, "role": "SOLAR",
+        "hp": 154, "speed": 372.0, "damage": 25.0, "fire_rate": 4.1, "crit": 0.23,
+        "passive_name": "STARFORGE CROWN", "passive_short": "+1 Multishot +25% Boss +Heal",
+        "ult_name": "SUPERNOVA ECLIPSE", "ult_short": "Freeze + Vortex + 16 Solar Rays",
+        "accent_hdr": (2.90, 1.85, 0.45), "core_hdr": (2.95, 2.85, 2.55),
     },
 }
 
 SHIP_ORDER = [
-    "vex_09", "kestrel_iv", "bastion_vii", "seraph_xii", "solaris_00", "umbra_ix",
-    "dart_02", "spark_04", "pulse_08", "hive_06", "mantis_03", "orrery_prime",
+    "solaris_00", "umbra_ix", "mantis_03", "orrery_prime", "hyperion_omega",
+    "seraph_xii", "spark_04", "pulse_08", "hive_06", "prism_11", "tempest_14", "warden_16",
+    "vex_09", "kestrel_iv", "bastion_vii", "dart_02", "glint_01", "anvil_05", "vector_07", "scout_10",
 ]
-GACHA_PITY_SR = 8
-GACHA_PITY_SSR = 25
+
+GACHA_BANNERS: list[dict] = [
+    {"id": "solar",     "name": "SOLAR ASCENSION",   "featured_5": "solaris_00",     "featured_4": ["seraph_xii", "spark_04", "prism_11"],   "col": (255, 204, 72)},
+    {"id": "eclipse",   "name": "ECLIPSE HORIZON",   "featured_5": "umbra_ix",       "featured_4": ["pulse_08", "hive_06", "tempest_14"],   "col": (190, 118, 255)},
+    {"id": "harvest",   "name": "CRIMSON HARVEST",   "featured_5": "mantis_03",      "featured_4": ["seraph_xii", "tempest_14", "warden_16"],"col": (255, 76, 152)},
+    {"id": "orrery",    "name": "CELESTIAL ORRERY",  "featured_5": "orrery_prime",   "featured_4": ["spark_04", "hive_06", "prism_11"],     "col": (72, 232, 255)},
+    {"id": "singul",    "name": "OMEGA SINGULARITY", "featured_5": "hyperion_omega", "featured_4": ["pulse_08", "warden_16", "prism_11"],   "col": (255, 168, 62)},
+]
+
+GACHA_PITY_SR = 10
+GACHA_SOFT_PITY_SSR = 40
+GACHA_PITY_SSR = 50
+
+
+def roll_genshin_wish(save_data: dict, banner_idx: int = 0) -> dict:
+    """Genshin-style Wish with 4-star 10-pity, 5-star soft/hard pity (40/50), 50/50 guarantee & Star-Up (1★->6★)."""
+    banner = GACHA_BANNERS[banner_idx % len(GACHA_BANNERS)]
+    pity_sr = save_data.get("gacha_pity_sr", 0) + 1
+    pity_ssr = save_data.get("gacha_pity_ssr", 0) + 1
+    guaranteed = bool(save_data.get("gacha_guaranteed_5star", False))
+
+    if pity_ssr >= GACHA_PITY_SSR:
+        ssr_rate = 1.0
+    elif pity_ssr >= GACHA_SOFT_PITY_SSR:
+        ssr_rate = min(1.0, 0.012 + (pity_ssr - GACHA_SOFT_PITY_SSR + 1) * 0.085)
+    else:
+        ssr_rate = 0.012
+
+    sr_rate = 1.0 if pity_sr >= GACHA_PITY_SR else 0.11
+    r = random.random()
+    if r < ssr_rate:
+        tier = "SSR"
+        pity_ssr = 0
+        pity_sr = 0
+    elif r < ssr_rate + sr_rate:
+        tier = "SR"
+        pity_sr = 0
+    else:
+        tier = "R"
+
+    save_data["gacha_pity_sr"] = pity_sr
+    save_data["gacha_pity_ssr"] = pity_ssr
+
+    won_featured = False
+    if tier == "SSR":
+        if guaranteed or random.random() < 0.50:
+            ship_id = banner["featured_5"]
+            save_data["gacha_guaranteed_5star"] = False
+            won_featured = True
+        else:
+            off_pool = [sid for sid, s in SHIPS.items() if s["tier"] == "SSR" and sid != banner["featured_5"]]
+            ship_id = random.choice(off_pool) if off_pool else banner["featured_5"]
+            save_data["gacha_guaranteed_5star"] = True
+    elif tier == "SR":
+        if random.random() < 0.55:
+            ship_id = random.choice(banner["featured_4"])
+            won_featured = True
+        else:
+            pool = [sid for sid, s in SHIPS.items() if s["tier"] == "SR"]
+            ship_id = random.choice(pool)
+    else:
+        pool = [sid for sid, s in SHIPS.items() if s["tier"] == "R"]
+        ship_id = random.choice(pool)
+
+    owned = save_data.setdefault("owned_ships", {})
+    is_new = ship_id not in owned
+    starglitter_msg = ""
+    if is_new:
+        owned[ship_id] = {
+            "stars": 1,
+            "constellation": 0,
+            "paint": "default",
+            "skin": "standard",
+            "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
+        }
+        disp = save_data.setdefault("display_ships", ["vex_09"])
+        if ship_id not in disp and len(disp) < 6:
+            disp.append(ship_id)
+        star_lv = 1
+        const_lv = 0
+    else:
+        cur_stars = max(1, int(owned[ship_id].get("stars", 1)))
+        if cur_stars < 6:
+            star_lv = cur_stars + 1
+            const_lv = star_lv - 1
+            owned[ship_id]["stars"] = star_lv
+            owned[ship_id]["constellation"] = const_lv
+        else:
+            star_lv = 6
+            const_lv = 5
+            if tier in ("SR", "SSR"):
+                save_data["starlight_cores"] = save_data.get("starlight_cores", 0) + 1
+                starglitter_msg = "6-STAR MAX -> +1 CORE"
+            else:
+                save_data["aetherium"] = save_data.get("aetherium", 0) + 120
+                starglitter_msg = "6-STAR MAX -> +120 AETH"
+
+    return {
+        "ship_id": ship_id,
+        "is_new": is_new,
+        "tier": tier,
+        "rarity_stars": SHIPS[ship_id]["rarity_stars"],
+        "stars": star_lv,
+        "constellation": const_lv,
+        "won_featured": won_featured,
+        "starglitter": starglitter_msg,
+    }
+
+
+def roll_gacha_ship(save_data: dict) -> tuple[str, bool, str]:
+    """Compatibility wrapper returning (ship_id, is_new, tier) using Genshin wish logic."""
+    res = roll_genshin_wish(save_data, int(save_data.get("gacha_banner_idx", 0)))
+    return res["ship_id"], res["is_new"], res["tier"]
 
 
 def unlock_ship_direct(save_data: dict, ship_id: str) -> tuple[bool, str]:
-    """Soul Knight-style direct Aetherium blueprint unlock (zero RNG lock!)."""
-    ship = SHIPS.get(ship_id)
-    if not ship:
-        return False, "Unknown chassis"
-    owned = save_data.setdefault("owned_ships", {})
-    if ship_id in owned:
-        return False, "Already owned"
-    cost = int(ship.get("unlock_cost", 400))
-    if save_data.get("aetherium", 0) < cost:
-        return False, "Insufficient Aetherium"
-    save_data["aetherium"] = save_data.get("aetherium", 0) - cost
-    owned[ship_id] = {
-        "stars": 1,
-        "paint": "default",
-        "skin": "standard",
-        "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
-    }
-    disp = save_data.setdefault("display_ships", ["vex_09"])
-    if ship_id not in disp and len(disp) < 6:
-        disp.append(ship_id)
-    return True, ship["short"]
+    return False, "Acquire via Wish Banner"
 
 
 def roll_cosmetic_fabricator(save_data: dict) -> dict:
-    """Spend 1 Starlight Core to fabricate a Neon Paint or Geometric Skin (zero P2W!)."""
+    """Craft a random locked Neon Paint or Geometric Skin using Aetherium in Engineering Foundry."""
     unlocked_paints = save_data.setdefault("unlocked_paints", ["default", "cyber_cyan", "solar_gold", "nova_coral"])
     unlocked_skins = save_data.setdefault("unlocked_skins", ["standard", "valkyrie"])
     locked_paints = [pid for pid in PAINT_ORDER if pid not in unlocked_paints]
     locked_skins = [sid for sid in SKIN_ORDER if sid not in unlocked_skins]
-
-    pool: list[tuple[str, str]] = []
-    for pid in locked_paints:
-        pool.append(("paint", pid))
-    for sid in locked_skins:
-        pool.append(("skin", sid))
-        pool.append(("skin", sid))  # Slight boost to geometric skins
-
+    pool: list[tuple[str, str]] = [("paint", pid) for pid in locked_paints] + [("skin", sid) for sid in locked_skins]
     if pool:
         kind, cid = random.choice(pool)
         if kind == "paint":
@@ -337,41 +342,7 @@ def roll_cosmetic_fabricator(save_data: dict) -> dict:
         unlocked_skins.append(cid)
         sk = SHIP_SKINS[cid]
         return {"kind": "skin", "id": cid, "name": sk["name"], "tier": sk["rarity"], "is_new": True, "col": (255, 204, 72) if sk["rarity"] == "SSR" else (190, 118, 255)}
-
-    # All cosmetics owned -> grant Aetherium Salvage + random Star Up on active ship!
-    save_data["aetherium"] = save_data.get("aetherium", 0) + 220
-    sel = save_data.get("selected_ship", "vex_09")
-    owned = save_data.setdefault("owned_ships", {})
-    if sel in owned and owned[sel].get("stars", 1) < 5:
-        owned[sel]["stars"] = owned[sel].get("stars", 1) + 1
-        return {"kind": "salvage", "id": sel, "name": f"{SHIPS[sel]['short']} STAR UP +220", "tier": "SSR", "is_new": False, "col": (255, 204, 72)}
-    return {"kind": "salvage", "id": "aether_cache", "name": "+220 AETHERIUM CACHE", "tier": "SR", "is_new": False, "col": (72, 232, 255)}
-
-
-def roll_gacha_ship(save_data: dict) -> tuple[str, bool, str]:
-    """Legacy compatibility wrapper for chassis star-ups if invoked directly."""
-    pity_sr = save_data.get("gacha_pity_sr", 0) + 1
-    pity_ssr = save_data.get("gacha_pity_ssr", 0) + 1
-    tier = "SSR" if pity_ssr >= GACHA_PITY_SSR else ("SR" if pity_sr >= GACHA_PITY_SR else ("SSR" if random.random() < 0.05 else ("SR" if random.random() < 0.25 else "R")))
-    if tier == "SSR":
-        pity_ssr = 0
-        pity_sr = 0
-    elif tier == "SR":
-        pity_sr = 0
-    save_data["gacha_pity_sr"] = pity_sr
-    save_data["gacha_pity_ssr"] = pity_ssr
-    pool = [sid for sid, s in SHIPS.items() if s["tier"] == tier]
-    ship_id = random.choice(pool)
-    owned = save_data.setdefault("owned_ships", {})
-    is_new = ship_id not in owned
-    if is_new:
-        owned[ship_id] = {
-            "stars": 1, "paint": "default", "skin": "standard",
-            "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
-        }
-    else:
-        owned[ship_id]["stars"] = min(5, owned[ship_id].get("stars", 1) + 1)
-    return ship_id, is_new, tier
+    return {"kind": "salvage", "id": "all_owned", "name": "ALL COSMETICS OWNED", "tier": "SR", "is_new": False, "col": (72, 232, 255)}
 
 
 # ===========================================================================
@@ -621,11 +592,12 @@ def compute_meta_bonuses(save_data: dict) -> dict:
     ship_id = save_data.get("selected_ship", "vex_09")
     ship = SHIPS.get(ship_id, SHIPS["vex_09"])
     all_owned = save_data.get("owned_ships", {})
-    owned = all_owned.get(ship_id, {"stars": 1, "parts": {}, "paint": "default", "skin": "standard"})
-    stars = max(1, min(5, owned.get("stars", 1)))
+    owned = all_owned.get(ship_id, {"stars": 1, "constellation": 0, "parts": {}, "paint": "default", "skin": "standard"})
+    stars = max(1, min(6, int(owned.get("stars", 1))))
+    star_steps = stars - 1  # 0 at 1-star .. 5 at 6-star MAX
     parts = owned.get("parts", {})
 
-    star_mul = 1.0 + (stars - 1) * 0.07
+    star_mul = 1.0 + star_steps * 0.12  # +12% HP & DMG per duplicate Star-Up!
     thr_lv = max(1, parts.get("thrusters", 1))
     hull_lv = max(1, parts.get("hull", 1))
     core_lv = max(1, parts.get("core", 1))
@@ -636,28 +608,29 @@ def compute_meta_bonuses(save_data: dict) -> dict:
         "ship_id": ship_id,
         "ship": ship,
         "stars": stars,
+        "constellation": star_steps,
         "paint": owned.get("paint", "default"),
         "skin": owned.get("skin", "standard"),
         "parts": {"thrusters": thr_lv, "hull": hull_lv, "core": core_lv, "weapons": weap_lv, "collector": coll_lv},
         "max_hp": ship["hp"] * star_mul + (hull_lv - 1) * 20.0,
-        "speed": ship["speed"] * star_mul * (1.0 + (thr_lv - 1) * 0.07),
+        "speed": ship["speed"] * (1.0 + star_steps * 0.03) * (1.0 + (thr_lv - 1) * 0.07) * (1.12 if ship_id == "tempest_14" else 1.0),
         "damage": ship["damage"] * star_mul * (1.0 + (weap_lv - 1) * 0.10),
-        "fire_rate": ship["fire_rate"] * (1.0 + (weap_lv - 1) * 0.05),
-        "crit": ship["crit"],
-        "armor": (hull_lv - 1) * 0.04,
-        "dash_cd_mul": max(0.45, 1.0 - (thr_lv - 1) * 0.05),
-        "ult_charge": 1.0 + (core_lv - 1) * 0.10 + (0.15 if ship_id == "orrery_prime" else 0.0),
-        "ability_pwr": 1.0 + (core_lv - 1) * 0.09,
-        "magnet_mul": 1.0 + (coll_lv - 1) * 0.20,
-        "gold_mul": 1.0 + (coll_lv - 1) * 0.10,
+        "fire_rate": ship["fire_rate"] * (1.0 + star_steps * 0.025) * (1.0 + (weap_lv - 1) * 0.05) * (1.12 if ship_id == "tempest_14" else 1.0),
+        "crit": ship["crit"] + star_steps * 0.015 + (0.08 if ship_id == "prism_11" else 0.0),
+        "armor": (hull_lv - 1) * 0.04 + (0.15 if ship_id == "anvil_05" else 0.0),
+        "dash_cd_mul": max(0.42, 1.0 - (thr_lv - 1) * 0.05 - (0.25 if ship_id == "vector_07" else 0.0)),
+        "ult_charge": 1.0 + (core_lv - 1) * 0.10 + (0.20 if ship_id == "orrery_prime" else 0.0) + (0.15 if stars >= 3 else 0.0),
+        "ability_pwr": 1.0 + (core_lv - 1) * 0.09 + (0.10 if ship_id == "solaris_00" else 0.0) + (0.25 if stars >= 6 else 0.0),
+        "magnet_mul": 1.0 + (coll_lv - 1) * 0.20 + (0.30 if ship_id == "scout_10" else 0.0),
+        "gold_mul": 1.0 + (coll_lv - 1) * 0.10 + (0.15 if ship_id == "scout_10" else 0.0),
         "exp_mul": 1.0,
-        "pierce": 0,
-        "start_shield": 0,
+        "pierce": 1 if ship_id in ("glint_01", "prism_11") else 0,
+        "start_shield": 2 if ship_id == "warden_16" else 0,
         "room_heal": 0,
         "life_steal": 0.0,
-        "multishot": 0,
-        "boss_dmg_mul": 1.0,
-        "luck": 0.15 if ship_id == "orrery_prime" else 0.0,
+        "multishot": 1 if ship_id == "hyperion_omega" else 0,
+        "boss_dmg_mul": 1.25 if ship_id == "hyperion_omega" else 1.0,
+        "luck": 0.20 if ship_id == "orrery_prime" else 0.0,
         "combo_bonus": 1.0,
         "vent_pwr": 1.0,
         "wingmate_summary": [],
@@ -740,14 +713,17 @@ HULL_MUTATORS: dict[str, dict] = {
     "interceptor_wings": {
         "id": "interceptor_wings", "name": "INTERCEPTOR WINGS",
         "col": (72, 232, 255), "short": "+22% Speed, -25% Dash CD, Dash Plasma Wake",
+        "desc": "+22% Speed, -25% Dash CD, Dash Plasma Wake",
     },
     "halo_fortress": {
         "id": "halo_fortress", "name": "HALO FORTRESS",
         "col": (82, 245, 168), "short": "+45 Max HP, +2 Shield, Auto-Barrier Every 6s",
+        "desc": "+45 Max HP, +2 Shield, Auto-Barrier Every 6s",
     },
     "phase_phantom": {
         "id": "phase_phantom", "name": "PHASE PHANTOM",
         "col": (222, 118, 255), "short": "+18% Crit, +1 Pierce, Twin Echo Bolts on Crit",
+        "desc": "+18% Crit, +1 Pierce, Twin Echo Bolts on Crit",
     },
 }
 

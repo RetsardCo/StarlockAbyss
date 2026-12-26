@@ -1,13 +1,29 @@
 {
   "version": 2,
   "aetherium": 124,
-  "starlight_cores": 1,
+  "starlight_cores": 0,
   "gacha_pity_sr": 1,
   "gacha_pity_ssr": 11,
   "selected_ship": "umbra_ix",
+  "display_ships": [
+    "umbra_ix"
+  ],
+  "unlocked_paints": [
+    "default",
+    "cyber_cyan",
+    "solar_gold",
+    "nova_coral"
+  ],
+  "unlocked_skins": [
+    "standard",
+    "valkyrie",
+    "wireframe"
+  ],
   "owned_ships": {
     "vex_09": {
       "stars": 5,
+      "paint": "default",
+      "skin": "standard",
       "parts": {
         "thrusters": 1,
         "hull": 1,
@@ -24,7 +40,9 @@
         "core": 3,
         "weapons": 2,
         "collector": 2
-      }
+      },
+      "paint": "default",
+      "skin": "standard"
     },
     "bastion_vii": {
       "stars": 5,
@@ -34,7 +52,9 @@
         "core": 1,
         "weapons": 1,
         "collector": 1
-      }
+      },
+      "paint": "default",
+      "skin": "standard"
     },
     "kestrel_iv": {
       "stars": 5,
@@ -44,7 +64,9 @@
         "core": 1,
         "weapons": 1,
         "collector": 1
-      }
+      },
+      "paint": "default",
+      "skin": "standard"
     },
     "seraph_xii": {
       "stars": 4,
@@ -54,7 +76,9 @@
         "core": 1,
         "weapons": 1,
         "collector": 1
-      }
+      },
+      "paint": "default",
+      "skin": "standard"
     },
     "umbra_ix": {
       "stars": 2,
@@ -64,7 +88,9 @@
         "core": 5,
         "weapons": 5,
         "collector": 5
-      }
+      },
+      "paint": "default",
+      "skin": "valkyrie"
     }
   },
   "skill_nodes": [

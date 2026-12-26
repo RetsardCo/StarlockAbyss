@@ -83,6 +83,14 @@ def draw_ship_preview(
         "hive_06": ((74, 242, 148), (210, 255, 108)),
         "mantis_03": ((255, 76, 152), (255, 165, 225)),
         "orrery_prime": ((255, 212, 92), (98, 238, 255)),
+        "glint_01": ((110, 218, 255), (242, 248, 255)),
+        "anvil_05": ((255, 158, 72), (255, 222, 118)),
+        "vector_07": ((72, 242, 215), (210, 255, 240)),
+        "scout_10": ((98, 238, 138), (245, 255, 128)),
+        "prism_11": ((212, 118, 255), (112, 242, 255)),
+        "tempest_14": ((82, 245, 255), (242, 250, 255)),
+        "warden_16": ((74, 245, 185), (255, 225, 118)),
+        "hyperion_omega": ((255, 198, 68), (255, 250, 235)),
     }
     if locked:
         trim, core = ((90, 102, 124), (72, 84, 105))
@@ -191,6 +199,23 @@ def draw_ship_preview(
         pygame.draw.polygon(surf, trim, pts, 2)
         pygame.draw.circle(surf, trim, (cx, cy), int(21 * scale), 2)
         pygame.draw.circle(surf, core, p(0, 21), max(2, int(3.0 * scale)))
+    elif ship_id == "hyperion_omega":
+        pts = [p(28, 0), p(11, 8), p(17, 21), p(-4, 17), p(-17, 11), p(-13, 0), p(-17, -11), p(-4, -17), p(17, -21), p(11, -8)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+        pygame.draw.circle(surf, core, (cx, cy), int(23 * scale), 2)
+    elif ship_id in ("glint_01", "prism_11"):
+        pts = [p(27, 0), p(10, 7), p(-14, 16), p(-10, 0), p(-14, -16), p(10, -7)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+    elif ship_id in ("anvil_05", "warden_16"):
+        pts = [p(20, 8), p(14, 18), p(-13, 20), p(-20, 11), p(-20, -11), p(-13, -20), p(14, -18), p(20, -8)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+    elif ship_id in ("vector_07", "tempest_14", "scout_10"):
+        pts = [p(25, 0), p(8, 9), p(-12, 19), p(-15, 8), p(-11, 0), p(-15, -8), p(-12, -19), p(8, -9)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
     else:
         pts = [p(25, 0), p(4, 8), p(-15, 21), p(-10, 6), p(-19, 0), p(-10, -6), p(-15, -21), p(4, -8)]
         if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)

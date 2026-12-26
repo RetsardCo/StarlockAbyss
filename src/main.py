@@ -8,7 +8,7 @@ from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
 from src.engine.gl_context import GLPipeline
 from src.engine.renderer import Renderer2D
-from src.game.data import RELICS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, unlock_ship_direct
+from src.game.data import GACHA_BANNERS, RELICS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
 from src.game.world import GameWorld
@@ -151,32 +151,44 @@ class SableOrreryApp:
             self.hud.gacha_anim_active = False
             self.hud.skill_dragging = False
             self.hub.sync_player_from_save()
-        elif action == "cosmetic_pull":
+        elif action == "banner_select":
+            self.save_data["gacha_banner_idx"] = int(payload) % len(GACHA_BANNERS)
+            self.sound.play("ui_click", 0.7)
+            config.write_save_data(self.save_data)
+        elif action == "genshin_wish":
             count = int(payload)
             if self.save_data.get("starlight_cores", 0) >= count:
                 self.save_data["starlight_cores"] -= count
-                c_results = [roll_cosmetic_fabricator(self.save_data) for _ in range(count)]
-                last = c_results[-1]
-                self.hud.last_gacha_result = f"{last['name']} ({'NEW!' if last['is_new'] else 'BONUS'})"
-                self.hud.start_cosmetic_anim(c_results)
+                b_idx = int(self.save_data.get("gacha_banner_idx", 0))
+                w_results = [roll_genshin_wish(self.save_data, b_idx) for _ in range(count)]
+                best = max(w_results, key=lambda x: x["rarity_stars"])
+                tag = "NEW!" if best["is_new"] else f"C{best['constellation']}"
+                self.hud.last_gacha_result = f"{SHIPS[best['ship_id']]['short']} ({best['rarity_stars']}* {tag})"
+                self.hud.start_wish_anim(w_results)
                 self.sound.play("gacha_spin", 0.9)
-                if any(r["tier"] == "SSR" for r in c_results):
-                    self.sound.play("gacha_ssr", 0.95)
+                if any(r["tier"] == "SSR" for r in w_results):
+                    self.sound.play("gacha_ssr", 0.98)
+                self.hub.sync_player_from_save()
+                config.write_save_data(self.save_data)
+        elif action == "cosmetic_craft_aeth":
+            cost = 300
+            if self.save_data.get("aetherium", 0) >= cost:
+                self.save_data["aetherium"] -= cost
+                c_res = roll_cosmetic_fabricator(self.save_data)
+                self.hud.start_cosmetic_anim([c_res])
+                self.sound.play("gacha_spin", 0.85)
                 config.write_save_data(self.save_data)
         elif action == "gacha_pull":
             count = int(payload)
             if self.save_data.get("starlight_cores", 0) >= count:
                 self.save_data["starlight_cores"] -= count
-                results: list[tuple[str, bool, str]] = []
-                for _ in range(count):
-                    results.append(roll_gacha_ship(self.save_data))
-                last_sid, last_new, _ = results[-1]
-                tag = "NEW!" if last_new else "STAR UP!"
-                self.hud.last_gacha_result = f"{SHIPS[last_sid]['short']} ({tag})"
-                self.hud.start_gacha_anim(results)
+                b_idx = int(self.save_data.get("gacha_banner_idx", 0))
+                w_results = [roll_genshin_wish(self.save_data, b_idx) for _ in range(count)]
+                self.hud.start_wish_anim(w_results)
                 self.sound.play("gacha_spin", 0.9)
-                if any(r[2] == "SSR" for r in results):
-                    self.sound.play("gacha_ssr", 0.95)
+                if any(r["tier"] == "SSR" for r in w_results):
+                    self.sound.play("gacha_ssr", 0.98)
+                self.hub.sync_player_from_save()
                 config.write_save_data(self.save_data)
         elif action == "gacha_skip":
             self.hud.gacha_anim_time = 3.8
