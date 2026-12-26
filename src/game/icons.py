@@ -91,6 +91,8 @@ def draw_ship_preview(
         "tempest_14": ((82, 245, 255), (242, 250, 255)),
         "warden_16": ((74, 245, 185), (255, 225, 118)),
         "hyperion_omega": ((255, 198, 68), (255, 250, 235)),
+        "aegis_prime": ((84, 240, 178), (255, 228, 112)),
+        "chronos_zero": ((190, 118, 255), (72, 232, 255)),
     }
     if locked:
         trim, core = ((90, 102, 124), (72, 84, 105))
@@ -101,7 +103,18 @@ def draw_ship_preview(
         else:
             trim, core = pal.get(ship_id, (config.UI_GOLD, config.UI_CYAN))
     is_wire = (skin_id == "wireframe")
-    hull_fill = (18, 21, 30) if locked else ((14, 18, 30, 80) if is_wire else (24, 28, 42))
+    if locked:
+        hull_fill = (18, 21, 30)
+    elif is_wire:
+        hull_fill = (14, 18, 30, 65)
+    elif paint_id == "default":
+        hull_fill = (238, 244, 252)
+    else:
+        hull_fill = (
+            min(245, 145 + trim[0] // 3),
+            min(245, 145 + trim[1] // 3),
+            min(250, 150 + trim[2] // 3),
+        )
 
     def p(lx: float, ly: float) -> tuple[int, int]:
         return (cx + int(ly * scale), cy - int(lx * scale))

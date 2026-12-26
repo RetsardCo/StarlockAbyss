@@ -541,7 +541,7 @@ class GameWorld:
                 a = random.uniform(0, math.tau)
                 sp = random.uniform(60, 140)
                 self.pickups.append(Pickup(0.0, 0.0, math.cos(a) * sp, math.sin(a) * sp, "aetherium", 16.0))
-            self.pickups.append(Pickup(0.0, 58.0, 0.0, 0.0, "med", 35.0))
+            self.pickups.append(Pickup(0.0, 58.0, 0.0, 0.0, "med", round(24.0 * self._diff_spec().get("heal_mul", 0.90), 1)))
             if random.random() < 0.25:
                 self.pickups.append(Pickup(0.0, -58.0, 0.0, 0.0, "starlight", 1.0))
             if not self.player.hull_mutator:
@@ -789,7 +789,7 @@ class GameWorld:
             self.lifesteal_pool_timer += dt
             if self.lifesteal_pool_timer >= 1.0:
                 self.lifesteal_pool_timer -= 1.0
-                self.lifesteal_pool_sec = self.player.max_hp * 0.045
+                self.lifesteal_pool_sec = self.player.max_hp * 0.026 * self._diff_spec().get("heal_mul", 0.90)
             if self.anti_heal_timer > 0.0:
                 self.anti_heal_timer = max(0.0, self.anti_heal_timer - dt)
             self.boss_dps_window_timer += dt
@@ -805,11 +805,11 @@ class GameWorld:
             # Live Ship Class Role Periodic Perks (SUPPORT repair pulse & VANGUARD auto-barrier)
             role = SHIP_ROLE_MAP.get(self.player.ship_id, "ASSASSIN")
             self.role_tick_timer += dt
-            if role == "SUPPORT" and self.role_tick_timer >= 5.0:
+            if role == "SUPPORT" and self.role_tick_timer >= 5.5:
                 self.role_tick_timer = 0.0
-                heal_pct = 0.04 if self.player.ship_id == "chronos_zero" else 0.03
+                heal_pct = (0.032 if self.player.ship_id == "chronos_zero" else 0.024) * self._diff_spec().get("heal_mul", 0.90)
                 if self.player.hp < self.player.max_hp:
-                    gain = self.player.max_hp * heal_pct
+                    gain = max(3.0, self.player.max_hp * heal_pct)
                     self.player.hp = min(self.player.max_hp, self.player.hp + gain)
                     self.texts.append(FloatingText(self.player.x, self.player.y + 28, f"REPAIR +{int(gain)}", config.UI_MINT, 0.65, 0.65))
             elif role == "VANGUARD" and self.role_tick_timer >= (7.0 if self.player.ship_id == "aegis_prime" else 9.0):
@@ -2814,7 +2814,7 @@ class GameWorld:
         h.hit_flash = 0.10
         if self.player.life_steal > 0.0 and not self.attract_mode and self.lifesteal_pool_sec > 0.0:
             anti_mul = 0.25 if self.anti_heal_timer > 0.0 else 1.0
-            raw_heal = dmg * self.player.life_steal * 0.14 * anti_mul
+            raw_heal = dmg * self.player.life_steal * 0.10 * anti_mul
             actual_heal = min(raw_heal, self.lifesteal_pool_sec)
             if actual_heal > 0.0:
                 self.lifesteal_pool_sec -= actual_heal
@@ -2966,7 +2966,7 @@ class GameWorld:
                 self.orbit_portal_active = True
                 self.portal_lock_timer = 1.1
                 self.aether_earned += int(45 * self.player.gold_mul)
-                self.pickups.append(Pickup(0.0, -70.0, 0.0, 0.0, "med", 45.0))
+                self.pickups.append(Pickup(0.0, -70.0, 0.0, 0.0, "med", round(28.0 * self._diff_spec().get("heal_mul", 0.90), 1)))
                 self.sound.set_bgm("combat")
                 self._show_banner("MINI-BOSS SLAIN! WARP PORTAL OPEN", config.UI_GOLD, 2.6)
                 self.pending_draft = self._build_draft_cards(from_miniboss=True)
@@ -2999,8 +2999,9 @@ class GameWorld:
             self.texts.append(FloatingText(h.x, h.y + 24, f"CLOSE x{p.combo_mult:.1f}", config.UI_GOLD, 0.55, 0.55))
         elif random.random() < 0.24 + min(0.20, (p.combo_mult - 1.0) * 0.04):
             self.pickups.append(Pickup(h.x, h.y, random.uniform(-65, 65), random.uniform(-65, 65), "aetherium", 3.0))
-        if random.random() < 0.05 and p.hp < p.max_hp * 0.85:
-            self.pickups.append(Pickup(h.x, h.y, 0.0, 0.0, "med", 22.0))
+        diff = self._diff_spec()
+        if random.random() < diff.get("med_drop", 0.032) and p.hp < p.max_hp * 0.72:
+            self.pickups.append(Pickup(h.x, h.y, 0.0, 0.0, "med", diff.get("med_val", 16.0)))
 
     def _damage_player(self, raw_dmg: float) -> None:
         p = self.player
@@ -3019,8 +3020,8 @@ class GameWorld:
         p.combo_mult = max(1.0, min(8.0, round(1.0 + p.combo_count * (0.15 * p.combo_bonus), 2)))
         diff = self._diff_spec()
         mod_dmg = (1.5 if "mod_x2_diff" in self.active_modifiers else 1.0) * (1.55 if "mod_glass" in self.active_modifiers else 1.0)
-        dmg_scale = (1.0 + self.dungeon.sector_idx * 0.14 + (self.dungeon.orbit - 1) * 0.08 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg
-        dmg = max(6.0, raw_dmg * dmg_scale * (1.0 - p.armor))
+        dmg_scale = (1.0 + self.dungeon.sector_idx * 0.15 + (self.dungeon.orbit - 1) * 0.09 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg
+        dmg = max(max(8.0, raw_dmg * 0.35), raw_dmg * dmg_scale * (1.0 - p.armor))
         p.hp = max(0.0, p.hp - dmg)
         p.invuln = 0.55
         if p.life_steal > 0.0 and (any(e.kind == "siphon" or e.mutation == "leech_bane" for e in self.enemies) or self.boss is not None):
@@ -3381,7 +3382,8 @@ class GameWorld:
             room.cleared = True
             self.aether_earned += int(8 * self.player.gold_mul)
             if self.player.room_heal > 0:
-                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.room_heal)
+                rheal = self.player.room_heal * self._diff_spec().get("heal_mul", 0.90)
+                self.player.hp = min(self.player.max_hp, self.player.hp + rheal)
             if room.room_type == "WARP_EXIT" and self.dungeon.orbit < self.dungeon.total_orbits:
                 self.orbit_portal_active = True
                 self.portal_lock_timer = 0.85

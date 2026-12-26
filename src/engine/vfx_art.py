@@ -275,14 +275,21 @@ def draw_player_ship(
     }
     hull_col, trim_col, core_col = themes.get(ship_id, themes["vex_09"])
     paint = SHIP_PAINTS.get(paint_id)
-    if paint and paint.get("trim_hdr") is not None:
+    has_custom_paint = bool(paint and paint.get("trim_hdr") is not None)
+    if has_custom_paint:
         hull_col = paint["hull_hdr"]
         trim_col = paint["trim_hdr"]
         core_col = paint["core_hdr"]
     base_alpha = 0.50 if (invuln and int(time_sec * 20) % 2 == 0) else 1.0
     alpha = base_alpha * max(0.05, min(1.0, ghost_alpha))
     is_wire = (skin_id == "wireframe")
-    fill_alpha = 0.22 * alpha if is_wire else alpha
+    if not is_wire:
+        if not has_custom_paint:
+            # Default Solid White filled hull so player pops crisply from dark neon enemies
+            hull_col = (0.92, 0.95, 1.00)
+        else:
+            hull_col = (min(0.95, 0.42 + hull_col[0] * 1.9), min(0.95, 0.42 + hull_col[1] * 1.9), min(0.98, 0.46 + hull_col[2] * 1.9))
+    fill_alpha = 0.14 * alpha if is_wire else alpha
 
     # PLAYER VS ENEMY VISUAL DISTINCTION: Crisp Under-Hull Tactical Floor Ring + Aim Chevron (P1-P4 Co-Op Ready)
     slot_col = PLAYER_SLOT_COLORS[player_slot % len(PLAYER_SLOT_COLORS)]
@@ -475,8 +482,8 @@ def draw_player_ship(
         r.glow.add_ring(x, y, 25.0 * scale, 2.4 * scale, core_col, 0.85 * alpha, 14, angle - 1.1, angle + 1.1)
 
     # Nova Drift segmented origami inner plate seams (or wireframe lattice trusses)
-    seam_col = trim_col if is_wire else (0.04, 0.05, 0.09)
-    seam_a = 0.72 * alpha if is_wire else 0.78 * alpha
+    seam_col = trim_col if is_wire else (0.20, 0.26, 0.36)
+    seam_a = 0.78 * alpha if is_wire else 0.85 * alpha
     for side in (-1, 1):
         s_pts = _xf([(14, 0), (4, side * 8), (-10, side * 11)], x, y, angle, scale)
         if is_wire:

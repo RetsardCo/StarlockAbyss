@@ -31,10 +31,10 @@ SHIP_PAINTS: dict[str, dict] = {
 PAINT_ORDER = list(SHIP_PAINTS.keys())
 
 SHIP_SKINS: dict[str, dict] = {
-    "standard":  {"id": "standard",  "name": "STANDARD",  "rarity": "BASE", "desc": "Origami plated neon chassis"},
-    "valkyrie":  {"id": "valkyrie",  "name": "VALKYRIE",  "rarity": "SR",   "desc": "Swept halo wings + prism chevrons"},
-    "wireframe": {"id": "wireframe", "name": "WIREFRAME", "rarity": "SR",   "desc": "Hollow vector lattice + inner trusses"},
-    "archivist": {"id": "archivist", "name": "ARCHIVIST", "rarity": "SSR",  "desc": "Rotating astrolabe rings + star sigils"},
+    "standard":  {"id": "standard",  "name": "SOLID WHITE", "rarity": "BASE", "desc": "Luminous solid white plated chassis"},
+    "wireframe": {"id": "wireframe", "name": "WIREFRAME",   "rarity": "BASE", "desc": "Classic hollow neon vector wireframe"},
+    "valkyrie":  {"id": "valkyrie",  "name": "VALKYRIE",    "rarity": "SR",   "desc": "Swept halo wings + prism chevrons"},
+    "archivist": {"id": "archivist", "name": "ARCHIVIST",   "rarity": "SSR",  "desc": "Rotating astrolabe rings + star sigils"},
 }
 SKIN_ORDER = list(SHIP_SKINS.keys())
 
@@ -489,20 +489,20 @@ def _build_vast_skill_tree() -> dict[str, dict]:
             ("LIGHTSPEED CORE",   1850, "+24% Spd, +30% Combo",    {"speed_mul": 0.24, "combo_bonus": 0.30}),
         ]),
         ("aegis", 90.0, [
-            ("TITAN ALLOY",       120,  "+20 Max HP",              {"max_hp": 20}),
-            ("KINETIC PLATING",   190,  "+5% Armor",               {"armor": 0.05}),
-            ("NANITE WEAVE",      260,  "+8 Room Heal",            {"room_heal": 8}),
+            ("TITAN ALLOY",       120,  "+12 Max HP",              {"max_hp": 12}),
+            ("KINETIC PLATING",   190,  "+3% Armor",               {"armor": 0.03}),
+            ("NANITE WEAVE",      260,  "+4 Room Heal",            {"room_heal": 4}),
             ("SHIELD CELL",       340,  "+1 Start Shield",         {"start_shield": 1}),
-            ("BULWARK FRAME",     430,  "+35 Max HP, +5% Armor",   {"max_hp": 35, "armor": 0.05}),
-            ("VAMPIRIC HULL",     540,  "+3% Life Steal",          {"life_steal": 0.03}),
-            ("REACTIVE AEGIS",    660,  "+8% Armor, +10 Heal",     {"armor": 0.08, "room_heal": 10}),
-            ("FORTRESS CORE",     800,  "+55 Max HP, +1 Shield",   {"max_hp": 55, "start_shield": 1}),
-            ("IMMORTAL BASTION",  980,  "+12% Armor, +4% Leech",   {"armor": 0.12, "life_steal": 0.04}),
-            ("CRYSTAL HULL",      1120, "+65 Max HP, +12 Heal",    {"max_hp": 65, "room_heal": 12}),
-            ("VOID PLATING",      1240, "+10% Armor, +1 Shield",   {"armor": 0.10, "start_shield": 1}),
-            ("REGEN REACTOR",     1360, "+4% Leech, +16 Heal",     {"life_steal": 0.04, "room_heal": 16}),
-            ("STARFORGED AEGIS",  1520, "+85 Max HP, +10% Armor",  {"max_hp": 85, "armor": 0.10}),
-            ("ETERNAL CITADEL",   1850, "+120 HP, +2 Shield",      {"max_hp": 120, "start_shield": 2}),
+            ("BULWARK FRAME",     430,  "+18 Max HP, +4% Armor",   {"max_hp": 18, "armor": 0.04}),
+            ("VAMPIRIC HULL",     540,  "+2% Life Steal",          {"life_steal": 0.02}),
+            ("REACTIVE AEGIS",    660,  "+5% Armor, +5 Heal",      {"armor": 0.05, "room_heal": 5}),
+            ("FORTRESS CORE",     800,  "+28 Max HP, +1 Shield",   {"max_hp": 28, "start_shield": 1}),
+            ("IMMORTAL BASTION",  980,  "+6% Armor, +2% Leech",    {"armor": 0.06, "life_steal": 0.02}),
+            ("CRYSTAL HULL",      1120, "+32 Max HP, +6 Heal",     {"max_hp": 32, "room_heal": 6}),
+            ("VOID PLATING",      1240, "+6% Armor, +1 Shield",    {"armor": 0.06, "start_shield": 1}),
+            ("REGEN REACTOR",     1360, "+2% Leech, +7 Heal",      {"life_steal": 0.02, "room_heal": 7}),
+            ("STARFORGED AEGIS",  1520, "+40 Max HP, +8% Armor",   {"max_hp": 40, "armor": 0.08}),
+            ("ETERNAL CITADEL",   1850, "+50 HP, +1 Shield",       {"max_hp": 50, "start_shield": 1}),
         ]),
         ("arcane", 30.0, [
             ("AETHER CELL",       120,  "+12% Ult, +6% Luck",      {"ult_charge": 0.12, "luck": 0.06}),
@@ -575,14 +575,14 @@ def _build_vast_skill_tree() -> dict[str, dict]:
         ("merge_solar_edge", "SOLAR EDGE",       -60.0,  1.78, 720,  ["ballistics_3", "precision_5"],   "+20% Dmg, +14% Crit",     {"damage_mul": 0.20, "crit": 0.14}),
         ("merge_tempest",    "TEMPEST FURY",     -120.0, 1.78, 720,  ["precision_3", "tempo_5"],        "+22% ROF, +12% Crit",     {"fire_rate_mul": 0.22, "crit": 0.12}),
         ("merge_mirage",     "MIRAGE CYCLONE",   180.0,  1.78, 720,  ["tempo_3", "phase_5"],            "+18% ROF, -18% Dash CD",  {"fire_rate_mul": 0.18, "dash_cd_mul": -0.18}),
-        ("merge_vanguard",   "VANGUARD SHELL",   120.0,  1.78, 720,  ["phase_3", "aegis_5"],            "+16% Spd, +50 Max HP",    {"speed_mul": 0.16, "max_hp": 50}),
-        ("merge_eternity",   "ETERNAL SIPHON",   60.0,   1.78, 720,  ["aegis_3", "arcane_5"],           "+12% Arm, +20% Luck",     {"armor": 0.12, "gold_mul": 0.25, "luck": 0.20}),
+        ("merge_vanguard",   "VANGUARD SHELL",   120.0,  1.78, 720,  ["phase_3", "aegis_5"],            "+16% Spd, +30 Max HP",    {"speed_mul": 0.16, "max_hp": 30}),
+        ("merge_eternity",   "ETERNAL SIPHON",   60.0,   1.78, 720,  ["aegis_3", "arcane_5"],           "+8% Arm, +20% Luck",      {"armor": 0.08, "gold_mul": 0.25, "luck": 0.20}),
         ("merge_eclipse",    "ECLIPSE NOVA",     0.0,    1.78, 720,  ["arcane_3", "ballistics_5"],      "+25% Boss Dmg, +25% Ult", {"boss_dmg_mul": 0.25, "ult_charge": 0.25}),
         # Outer-Ring Grand Ascension Keystones!
         ("merge_supernova",  "SUPERNOVA CROWN",  -60.0,  2.98, 1600, ["ballistics_11", "precision_12"], "+30% Dmg, +1 Multishot",  {"damage_mul": 0.30, "multishot": 1}),
         ("merge_hyperstorm", "HYPERSTORM CORE",  -120.0, 2.98, 1600, ["precision_11", "tempo_12"],      "+28% ROF, +35% Vent",     {"fire_rate_mul": 0.28, "vent_pwr": 0.35}),
         ("merge_slipstream", "SLIPSTREAM GOD",   180.0,  2.98, 1600, ["tempo_11", "phase_12"],          "+35% Combo, -22% Dash",   {"combo_bonus": 0.35, "dash_cd_mul": -0.22}),
-        ("merge_immortal",   "IMMORTAL TITAN",   120.0,  2.98, 1600, ["phase_11", "aegis_12"],          "+110 HP, +2 Shield",      {"max_hp": 110, "start_shield": 2}),
+        ("merge_immortal",   "IMMORTAL TITAN",   120.0,  2.98, 1600, ["phase_11", "aegis_12"],          "+55 HP, +1 Shield",       {"max_hp": 55, "start_shield": 1}),
         ("merge_midas",      "MIDAS SINGULARITY",60.0,   2.98, 1600, ["aegis_11", "arcane_12"],         "+30% Luck, +40% Gold",    {"luck": 0.30, "gold_mul": 0.40}),
         ("merge_apotheosis", "VOID APOTHEOSIS",  0.0,    2.98, 1600, ["arcane_11", "ballistics_12"],    "+35% Boss, +35% Combo",   {"boss_dmg_mul": 0.35, "combo_bonus": 0.35}),
     ]
@@ -687,7 +687,7 @@ def _apply_bonus_dict(bon: dict, b: dict) -> None:
     if "crit" in b:
         bon["crit"] += b["crit"]
     if "armor" in b:
-        bon["armor"] = min(0.55, bon["armor"] + b["armor"])
+        bon["armor"] = min(0.42, bon["armor"] + b["armor"])
     if "dash_cd_mul" in b:
         bon["dash_cd_mul"] = max(0.40, bon["dash_cd_mul"] + b["dash_cd_mul"])
     if "ult_charge" in b:
@@ -997,10 +997,10 @@ ACHIEVEMENTS: list[dict] = [
 # 9. DIFFICULTY TIERS, SHIP CLASS ROLES, EXCLUSIVE SHARD SHIPS & RUN MODIFIERS
 # ===========================================================================
 DIFFICULTY_TIERS: list[dict] = [
-    {"id": "easy",    "name": "EASY",    "hp_mul": 1.00, "dmg_mul": 1.00, "spd_mul": 1.00, "rew_mul": 1.00, "col": (84, 240, 178)},
-    {"id": "medium",  "name": "MEDIUM",  "hp_mul": 1.38, "dmg_mul": 1.28, "spd_mul": 1.10, "rew_mul": 1.35, "col": (72, 232, 255)},
-    {"id": "hard",    "name": "HARD",    "hp_mul": 1.90, "dmg_mul": 1.60, "spd_mul": 1.20, "rew_mul": 1.85, "col": (255, 168, 62)},
-    {"id": "demonic", "name": "DEMONIC", "hp_mul": 2.65, "dmg_mul": 2.10, "spd_mul": 1.32, "rew_mul": 2.75, "col": (255, 68, 108)},
+    {"id": "easy",    "name": "EASY",    "hp_mul": 1.00, "dmg_mul": 1.15, "spd_mul": 1.00, "rew_mul": 1.00, "heal_mul": 0.90, "med_drop": 0.032, "med_val": 16.0, "col": (84, 240, 178)},
+    {"id": "medium",  "name": "MEDIUM",  "hp_mul": 1.40, "dmg_mul": 1.48, "spd_mul": 1.10, "rew_mul": 1.40, "heal_mul": 0.78, "med_drop": 0.022, "med_val": 14.0, "col": (72, 232, 255)},
+    {"id": "hard",    "name": "HARD",    "hp_mul": 1.95, "dmg_mul": 1.88, "spd_mul": 1.20, "rew_mul": 1.95, "heal_mul": 0.65, "med_drop": 0.015, "med_val": 12.0, "col": (255, 168, 62)},
+    {"id": "demonic", "name": "DEMONIC", "hp_mul": 2.75, "dmg_mul": 2.45, "spd_mul": 1.32, "rew_mul": 2.85, "heal_mul": 0.50, "med_drop": 0.008, "med_val": 10.0, "col": (255, 68, 108)},
 ]
 
 SHIP_ROLES: dict[str, dict] = {

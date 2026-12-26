@@ -324,34 +324,214 @@ class HUD:
         return rect
 
     # -----------------------------------------------------------------------
-    # 1. TITLE SCREEN
+    # 1. TITLE SCREEN (Endless Space 2 Curved Orbital UI over Live Action)
     # -----------------------------------------------------------------------
+    def _draw_title_menu_icon(self, kind: str, cx: int, cy: int, col: tuple[int, int, int]) -> None:
+        if kind == "dock":
+            # Orbital station hex + docking bracket
+            pts = [(cx + int(math.cos(i * math.tau / 6 - math.pi / 6) * 9), cy + int(math.sin(i * math.tau / 6 - math.pi / 6) * 9)) for i in range(6)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), 3)
+        elif kind == "launch":
+            # Forward launch arrow / ship chevron
+            pts = [(cx + 9, cy), (cx - 6, cy - 8), (cx - 2, cy), (cx - 6, cy + 8)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+        elif kind == "coop":
+            # Linked squad network nodes
+            pygame.draw.line(self.surface, col, (cx - 6, cy - 5), (cx + 6, cy), 2)
+            pygame.draw.line(self.surface, col, (cx - 6, cy + 5), (cx + 6, cy), 2)
+            for nx, ny in [(cx - 6, cy - 5), (cx - 6, cy + 5), (cx + 6, cy)]:
+                pygame.draw.circle(self.surface, (8, 16, 28), (nx, ny), 3)
+                pygame.draw.circle(self.surface, col, (nx, ny), 3, 2)
+        elif kind == "profile":
+            # Pilot crest diamond + visor bar
+            pts = [(cx, cy - 9), (cx + 8, cy), (cx, cy + 9), (cx - 8, cy)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+            pygame.draw.line(self.surface, col, (cx - 4, cy), (cx + 4, cy), 2)
+        elif kind == "settings":
+            icons.draw_gear_icon(self.surface, cx, cy, 9, col)
+        elif kind == "exit":
+            # Door frame + exit arrow
+            pygame.draw.lines(self.surface, col, False, [(cx + 2, cy - 8), (cx - 7, cy - 8), (cx - 7, cy + 8), (cx + 2, cy + 8)], 2)
+            pygame.draw.line(self.surface, col, (cx - 2, cy), (cx + 8, cy), 2)
+            pygame.draw.lines(self.surface, col, False, [(cx + 4, cy - 4), (cx + 8, cy), (cx + 4, cy + 4)], 2)
+
     def draw_title(self, save_data: dict, mouse_pos: tuple[int, int], time_sec: float) -> None:
         self.clear()
-        cx = self.width // 2
-        cy = self.height // 2
+        w, h = self.width, self.height
 
-        scrim = pygame.Surface((560, 385), pygame.SRCALPHA)
-        pygame.draw.rect(scrim, (6, 9, 18, 155), (0, 0, 560, 385), border_radius=22)
-        self.surface.blit(scrim, (cx - 280, cy - 185))
+        # 1. Left curved planetary/orbital horizon scrim over live-action background
+        arc_cx = -int(h * 0.74)
+        arc_cy = h // 2
+        arc_r = int(h * 0.96)
+        rail_r = arc_r - 118
+        outer_r = arc_r + 56
 
-        title = self.f_title.render(config.TITLE, True, config.UI_GOLD)
-        self.surface.blit(title, title.get_rect(center=(cx, cy - 118)))
-        sub = self.f_h2.render(config.SUBTITLE, True, config.UI_CYAN)
-        self.surface.blit(sub, sub.get_rect(center=(cx, cy - 72)))
+        def _arc_x(y_val: float, radius: float) -> float:
+            dy = y_val - arc_cy
+            rem = max(0.0, radius * radius - dy * dy)
+            return arc_cx + math.sqrt(rem)
 
+        # Translucent left crescent backdrop so curved menu items pop over live combat
+        steps = 44
+        curve_pts = [(_arc_x(i * h / steps, arc_r), i * h / steps) for i in range(steps + 1)]
+        poly_pts = [(0.0, 0.0)] + curve_pts + [(0.0, float(h))]
+        scrim = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.polygon(scrim, (5, 11, 22, 162), poly_pts)
+        # Soft atmospheric cyan-blue inner rim glow along the horizon curve
+        if len(curve_pts) >= 2:
+            pygame.draw.lines(scrim, (64, 198, 245, 34), False, curve_pts, 14)
+            pygame.draw.lines(scrim, (112, 225, 255, 88), False, curve_pts, 4)
+            pygame.draw.lines(scrim, (200, 244, 255, 195), False, curve_pts, 2)
+        # Outer concentric orbital guide arc + inner button rail arc
+        outer_pts = [(_arc_x(i * h / steps, outer_r), i * h / steps) for i in range(steps + 1)]
+        rail_pts = [(_arc_x(i * h / steps, rail_r), i * h / steps) for i in range(steps + 1)]
+        pygame.draw.lines(scrim, (140, 212, 245, 70), False, outer_pts, 1)
+        pygame.draw.lines(scrim, (125, 208, 248, 92), False, rail_pts, 1)
+        self.surface.blit(scrim, (0, 0))
+
+        # 2. Curved Orbital Menu Items along the left arc
+        menu_items = [
+            ("ENTER ANCHORAGE", "enter_hub",          "dock",     "Dock at Anchorage Hub: Hangar, Skill Tree, Hunt & Endless"),
+            ("QUICK LAUNCH",    "quick_launch",       "launch",   "Deploy immediately into Sector 1 with your active hull"),
+            ("CO-OP / LAN",     "open_title_coop",    "coop",     "Host or join a 2P-4P Local Wi-Fi or Hotspot squadron"),
+            ("PILOT PROFILE",   "open_title_profile", "profile",  "Inspect callsign, run history, and Endless Abyss records"),
+            ("SETTINGS",        "open_settings",      "settings", "Audio mix, neon bloom strength, controls, and display"),
+            ("EXIT",            "quit",               "exit",     "Save pilot telemetry and exit Starlock Abyss"),
+        ]
+        n_items = len(menu_items)
+        y_top = h * 0.145
+        y_bot = h * 0.855
+        hovered_tip: tuple[int, int, str] | None = None
+
+        for idx, (label, action, icon_kind, tip) in enumerate(menu_items):
+            frac = idx / max(1, n_items - 1)
+            by = int(y_top + (y_bot - y_top) * frac)
+            bx = int(_arc_x(by, rail_r))
+            hit_rect = pygame.Rect(bx - 24, by - 22, 268, 44)
+            is_hov = hit_rect.collidepoint(mouse_pos)
+            self.buttons.append((hit_rect, action, None))
+
+            # Subtle horizontal fade bar behind label
+            bar_w = 230
+            bar_h = 34
+            bar_surf = pygame.Surface((bar_w, bar_h), pygame.SRCALPHA)
+            base_r, base_g, base_b = (42, 168, 220) if is_hov else (14, 28, 48)
+            max_a = 128 if is_hov else 82
+            for seg in range(10):
+                sa = int(max_a * (1.0 - seg / 10.0) ** 1.35)
+                sx0 = int(seg * (bar_w / 10.0))
+                sw = int(bar_w / 10.0) + 1
+                pygame.draw.rect(bar_surf, (base_r, base_g, base_b, sa), (sx0, 0, sw, bar_h))
+            self.surface.blit(bar_surf, (bx + 10, by - bar_h // 2))
+
+            # Circular orbital medallion on the rail
+            circ_col = config.UI_GOLD if (is_hov and action == "enter_hub") else (config.UI_CYAN if is_hov else (92, 188, 224))
+            if action == "quit" and is_hov:
+                circ_col = config.UI_CRIMSON
+            if is_hov:
+                pygame.draw.circle(self.surface, (*circ_col, 65), (bx, by), 26, 2)
+            pygame.draw.circle(self.surface, (8, 16, 30, 232), (bx, by), 21)
+            pygame.draw.circle(self.surface, circ_col, (bx, by), 21, 2 if is_hov else 1)
+            self._draw_title_menu_icon(icon_kind, bx, by, circ_col)
+
+            # Uppercase menu label
+            txt_col = (248, 252, 255) if is_hov else (198, 218, 236)
+            lbl_surf = self.f_bold.render(label, True, txt_col)
+            self.surface.blit(lbl_surf, (bx + 32, by - lbl_surf.get_height() // 2))
+
+            if is_hov:
+                hovered_tip = (bx + 210, by - 16, tip)
+
+        # 3. Center-Right Circular Orbital Title Emblem (Endless Space 2 style)
+        em_cx = int(w * 0.635)
+        em_cy = int(h * 0.465)
+        main_r = min(154, int(min(w, h) * 0.215))
+
+        # Subtle circular dark radial scrim so title reads crisply over live combat
+        em_scrim = pygame.Surface((main_r * 2 + 70, main_r * 2 + 70), pygame.SRCALPHA)
+        es_c = main_r + 35
+        pygame.draw.circle(em_scrim, (5, 11, 22, 118), (es_c, es_c), main_r + 14)
+        pygame.draw.circle(em_scrim, (5, 11, 22, 152), (es_c, es_c), main_r - 12)
+        self.surface.blit(em_scrim, (em_cx - es_c, em_cy - es_c))
+
+        # Main luminous cyan-white orbital ring
+        pygame.draw.circle(self.surface, (88, 214, 252, 55), (em_cx, em_cy), main_r, 6)
+        pygame.draw.circle(self.surface, (168, 238, 255, 220), (em_cx, em_cy), main_r, 2)
+
+        # Two opposing rotating radial tick-mark gauge arcs
+        rot_a = time_sec * 0.14
+        for band_start in (rot_a - 0.95, rot_a + math.pi - 0.95):
+            for k in range(34):
+                ang = band_start + k * (1.28 / 34.0)
+                r0 = main_r + 5
+                r1 = main_r + (14 if k % 4 == 0 else 10)
+                p0 = (em_cx + int(math.cos(ang) * r0), em_cy + int(math.sin(ang) * r0))
+                p1 = (em_cx + int(math.cos(ang) * r1), em_cy + int(math.sin(ang) * r1))
+                pygame.draw.line(self.surface, (152, 232, 255, 200), p0, p1, 1)
+
+        # Inner counter-rotating dotted orbital ring
+        dot_r = int(main_r * 0.69)
+        dot_rot = -time_sec * 0.10
+        for k in range(36):
+            ang = dot_rot + k * (math.tau / 36.0)
+            dx = em_cx + int(math.cos(ang) * dot_r)
+            dy = em_cy + int(math.sin(ang) * dot_r)
+            pygame.draw.circle(self.surface, (182, 238, 255, 185), (dx, dy), 2 if k % 6 == 0 else 1)
+
+        # Secondary intersecting moon-ring (lower-right signature detail)
+        moon_ang = 0.72 + math.sin(time_sec * 0.35) * 0.04
+        mx = em_cx + int(math.cos(moon_ang) * main_r)
+        my = em_cy + int(math.sin(moon_ang) * main_r)
+        moon_r = int(main_r * 0.31)
+        moon_s = pygame.Surface((moon_r * 2 + 12, moon_r * 2 + 12), pygame.SRCALPHA)
+        mc = moon_r + 6
+        pygame.draw.circle(moon_s, (10, 22, 40, 145), (mc, mc), moon_r)
+        pygame.draw.circle(moon_s, (195, 242, 255, 220), (mc, mc), moon_r, 2)
+        self.surface.blit(moon_s, (mx - mc, my - mc))
+
+        # Wide-spaced futuristic title inside orbital emblem
+        t1 = self.f_h1.render("S T A R L O C K", True, (242, 250, 255))
+        t2 = self.f_h1.render("A B Y S S", True, config.UI_CYAN)
+        t3 = self.f_small.render(config.SUBTITLE, True, config.UI_GOLD)
+        self.surface.blit(t1, t1.get_rect(center=(em_cx, em_cy - 22)))
+        self.surface.blit(t2, t2.get_rect(center=(em_cx, em_cy + 14)))
+        self.surface.blit(t3, t3.get_rect(center=(em_cx, em_cy + 46)))
+
+        # 4. Compact Active Hull Telemetry badge (bottom-right above ticker)
         ship_id = save_data.get("selected_ship", "vex_09")
-        parts = save_data.get("owned_ships", {}).get(ship_id, {}).get("parts", {})
-        icons.draw_ship_preview(self.surface, cx, cy - 18, 1.05, ship_id, parts)
+        s_owned = save_data.get("owned_ships", {}).get(ship_id, {})
+        parts = s_owned.get("parts", {})
+        paint_id = s_owned.get("paint", "default")
+        skin_id = s_owned.get("skin", "standard")
+        ship_meta = SHIPS.get(ship_id, SHIPS["vex_09"])
+        callsign = str(save_data.get("profile", {}).get("callsign", "COMMANDER"))[:16]
+        diff_cur = DIFFICULTY_TIERS[max(0, min(len(DIFFICULTY_TIERS) - 1, int(save_data.get("difficulty_idx", 0))))]
 
-        self._button(pygame.Rect(cx - 145, cy + 28, 290, 44), "ENTER ANCHORAGE", "enter_hub", None, config.UI_GOLD, mouse_pos)
-        self._button(pygame.Rect(cx - 145, cy + 82, 290, 38), "QUICK LAUNCH", "quick_launch", None, config.UI_CYAN, mouse_pos)
-        self._button(pygame.Rect(cx - 145, cy + 128, 138, 34), "SETTINGS", "open_settings", None, config.UI_VIOLET, mouse_pos)
-        self._button(pygame.Rect(cx + 7, cy + 128, 138, 34), "QUIT", "quit", None, config.UI_CRIMSON, mouse_pos)
+        badge_r = pygame.Rect(w - 278, h - 102, 260, 62)
+        self._panel(badge_r, border_col=(86, 178, 222), fill=(8, 15, 28, 205), radius=10)
+        icons.draw_ship_preview(self.surface, badge_r.x + 32, badge_r.centery, 0.78, ship_id, parts, False, paint_id, skin_id)
+        self.surface.blit(self.f_bold.render(ship_meta.get("short", ship_meta["name"]), True, (242, 250, 255)), (badge_r.x + 64, badge_r.y + 10))
+        self.surface.blit(self.f_small.render(f"{callsign}  |  {diff_cur['name']}", True, diff_cur["col"]), (badge_r.x + 64, badge_r.y + 30))
+        self.surface.blit(self.f_small.render(f"BEST {save_data.get('best_score', 0)}", True, config.UI_GOLD), (badge_r.right - 92, badge_r.y + 12))
 
-        bar = f"WASD MOVE   |   MOUSE AIM & FIRE   |   SPACE DASH   |   Q ULT   |   ESC SETTINGS   |   BEST {save_data.get('best_score', 0)}"
-        b_surf = self.f_small.render(bar, True, config.UI_MUTED)
-        self.surface.blit(b_surf, b_surf.get_rect(center=(cx, self.height - 26)))
+        # 5. Hover Tooltip (drawn last so it sits cleanly above everything)
+        if hovered_tip is not None:
+            tx, ty, tip_str = hovered_tip
+            tip_s = self.f_small.render(tip_str, True, (222, 236, 248))
+            tr = pygame.Rect(tx, ty, tip_s.get_width() + 20, 30)
+            pygame.draw.rect(self.surface, (12, 16, 26, 236), tr, border_radius=4)
+            pygame.draw.rect(self.surface, (82, 146, 188), tr, 1, border_radius=4)
+            self.surface.blit(tip_s, (tr.x + 10, tr.centery - tip_s.get_height() // 2))
+
+        # 6. Sleek Bottom Ticker & Version Bar
+        ticker_r = pygame.Rect(0, h - 28, w, 28)
+        pygame.draw.rect(self.surface, (6, 10, 20, 205), ticker_r)
+        pygame.draw.line(self.surface, (52, 108, 148), (0, h - 28), (w, h - 28), 1)
+        bar = "WASD MOVE   |   MOUSE AIM & FIRE   |   SPACE DASH   |   Q ULT   |   ESC SETTINGS"
+        self.surface.blit(self.f_small.render(bar, True, config.UI_MUTED), (20, h - 21))
+        ver = self.f_small.render("v2.6  STARLOCK ABYSS  //  LIVE SECTOR FEED", True, (118, 198, 232))
+        self.surface.blit(ver, (w - ver.get_width() - 18, h - 21))
 
     # -----------------------------------------------------------------------
     # 2. ANCHORAGE HUB HUD (Multi-Room Minimap + Player Dot + Settings Gear!)

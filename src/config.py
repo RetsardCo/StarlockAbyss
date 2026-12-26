@@ -92,7 +92,7 @@ def default_save_data() -> dict:
         "selected_ship": "vex_09",
         "display_ships": ["vex_09"],
         "unlocked_paints": ["default", "cyber_cyan", "solar_gold", "nova_coral"],
-        "unlocked_skins": ["standard", "valkyrie"],
+        "unlocked_skins": ["standard", "wireframe", "valkyrie"],
         "owned_ships": {
             "vex_09": {
                 "stars": 3,
@@ -186,9 +186,11 @@ def load_save_data() -> dict:
     paints = merged.setdefault("unlocked_paints", ["default", "cyber_cyan", "solar_gold", "nova_coral"])
     if "default" not in paints:
         paints.insert(0, "default")
-    skins = merged.setdefault("unlocked_skins", ["standard", "valkyrie"])
+    skins = merged.setdefault("unlocked_skins", ["standard", "wireframe", "valkyrie"])
     if "standard" not in skins:
         skins.insert(0, "standard")
+    if "wireframe" not in skins:
+        skins.insert(1, "wireframe")
     return merged
 
 

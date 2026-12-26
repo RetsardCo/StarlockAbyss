@@ -158,6 +158,16 @@ class StarlockAbyssApp:
             self.cam.x, self.cam.y = 0.0, 0.0
             self.renderer.particles.clear()
             self.sound.set_bgm("hub")
+        elif action in ("open_title_coop", "open_title_profile"):
+            self.state = "HUB"
+            self.active_modal = "coop" if action == "open_title_coop" else "profile"
+            self.settings_open = False
+            self.hud.gacha_anim_active = False
+            self.hub.sync_player_from_save()
+            self.hub.reset_position()
+            self.cam.x, self.cam.y = 0.0, 0.0
+            self.renderer.particles.clear()
+            self.sound.set_bgm("hub")
         elif action == "to_title":
             self.state = "TITLE"
             self.active_modal = None
