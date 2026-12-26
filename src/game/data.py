@@ -358,20 +358,22 @@ def roll_cosmetic_fabricator(save_data: dict) -> dict:
 
 
 # ===========================================================================
-# 2. FIVE HILL-CLIMB VISUAL SHIP PARTS (Lv 1..5, STEEPER GRIND CURVE)
+# 2. FIVE HILL-CLIMB VISUAL SHIP PARTS (Lv 1..10, BALANCED PROGRESSION CURVE)
 # ===========================================================================
+SHIP_PART_MAX_LV: int = 10
+
 SHIP_PARTS: list[dict] = [
-    {"id": "thrusters", "name": "THRUSTERS", "stat": "+7% SPD  -5% DASH", "base_cost": 220},
-    {"id": "hull", "name": "HULL PLATING", "stat": "+20 HP   +4% ARMOR", "base_cost": 240},
-    {"id": "core", "name": "CORE REACTOR", "stat": "+10% ULT +9% PWR", "base_cost": 260},
-    {"id": "weapons", "name": "WEAPON RIG", "stat": "+10% DMG +5% ROF", "base_cost": 280},
-    {"id": "collector", "name": "GRAV-COLLECTOR", "stat": "+20% MAG +10% GOLD", "base_cost": 200},
+    {"id": "thrusters", "name": "THRUSTERS", "stat": "+4% SPD  -3% DASH", "base_cost": 180},
+    {"id": "hull", "name": "HULL PLATING", "stat": "+14 HP   +2.5% ARMOR", "base_cost": 200},
+    {"id": "core", "name": "CORE REACTOR", "stat": "+6% ULT  +5% PWR", "base_cost": 210},
+    {"id": "weapons", "name": "WEAPON RIG", "stat": "+6% DMG  +3% ROF", "base_cost": 230},
+    {"id": "collector", "name": "GRAV-COLLECTOR", "stat": "+12% MAG +5% GOLD", "base_cost": 160},
 ]
 
 
 def part_upgrade_cost(part_id: str, current_lv: int) -> int:
-    base = next((p["base_cost"] for p in SHIP_PARTS if p["id"] == part_id), 220)
-    return int(base * 1.45 * (2.25 ** max(0, current_lv - 1)))
+    base = next((p["base_cost"] for p in SHIP_PARTS if p["id"] == part_id), 200)
+    return int(base * 1.15 * (1.42 ** max(0, current_lv - 1)))
 
 
 # ===========================================================================
@@ -624,17 +626,17 @@ def compute_meta_bonuses(save_data: dict) -> dict:
         "paint": owned.get("paint", "default"),
         "skin": owned.get("skin", "standard"),
         "parts": {"thrusters": thr_lv, "hull": hull_lv, "core": core_lv, "weapons": weap_lv, "collector": coll_lv},
-        "max_hp": ship["hp"] * star_mul + (hull_lv - 1) * 20.0,
-        "speed": ship["speed"] * (1.0 + star_steps * 0.03) * (1.0 + (thr_lv - 1) * 0.07) * (1.12 if ship_id == "tempest_14" else 1.0),
-        "damage": ship["damage"] * star_mul * (1.0 + (weap_lv - 1) * 0.10),
-        "fire_rate": ship["fire_rate"] * (1.0 + star_steps * 0.025) * (1.0 + (weap_lv - 1) * 0.05) * (1.12 if ship_id == "tempest_14" else 1.0),
+        "max_hp": ship["hp"] * star_mul + (hull_lv - 1) * 14.0,
+        "speed": ship["speed"] * (1.0 + star_steps * 0.03) * (1.0 + (thr_lv - 1) * 0.04) * (1.12 if ship_id == "tempest_14" else 1.0),
+        "damage": ship["damage"] * star_mul * (1.0 + (weap_lv - 1) * 0.06),
+        "fire_rate": ship["fire_rate"] * (1.0 + star_steps * 0.025) * (1.0 + (weap_lv - 1) * 0.03) * (1.12 if ship_id == "tempest_14" else 1.0),
         "crit": ship["crit"] + star_steps * 0.015 + (0.08 if ship_id == "prism_11" else 0.0),
-        "armor": (hull_lv - 1) * 0.04 + (0.15 if ship_id == "anvil_05" else 0.0),
-        "dash_cd_mul": max(0.42, 1.0 - (thr_lv - 1) * 0.05 - (0.25 if ship_id == "vector_07" else 0.0)),
-        "ult_charge": 1.0 + (core_lv - 1) * 0.10 + (0.20 if ship_id == "orrery_prime" else 0.0) + (0.15 if stars >= 3 else 0.0),
-        "ability_pwr": 1.0 + (core_lv - 1) * 0.09 + (0.10 if ship_id == "solaris_00" else 0.0) + (0.25 if stars >= 6 else 0.0),
-        "magnet_mul": 1.0 + (coll_lv - 1) * 0.20 + (0.30 if ship_id == "scout_10" else 0.0),
-        "gold_mul": 1.0 + (coll_lv - 1) * 0.10 + (0.15 if ship_id == "scout_10" else 0.0),
+        "armor": min(0.42, (hull_lv - 1) * 0.025 + (0.15 if ship_id == "anvil_05" else 0.0)),
+        "dash_cd_mul": max(0.45, 1.0 - (thr_lv - 1) * 0.03 - (0.25 if ship_id == "vector_07" else 0.0)),
+        "ult_charge": 1.0 + (core_lv - 1) * 0.06 + (0.20 if ship_id == "orrery_prime" else 0.0) + (0.15 if stars >= 3 else 0.0),
+        "ability_pwr": 1.0 + (core_lv - 1) * 0.05 + (0.10 if ship_id == "solaris_00" else 0.0) + (0.20 if stars >= 6 else 0.0),
+        "magnet_mul": 1.0 + (coll_lv - 1) * 0.12 + (0.30 if ship_id == "scout_10" else 0.0),
+        "gold_mul": 1.0 + (coll_lv - 1) * 0.05 + (0.15 if ship_id == "scout_10" else 0.0),
         "exp_mul": 1.0,
         "pierce": 1 if ship_id in ("glint_01", "prism_11") else 0,
         "start_shield": 2 if ship_id == "warden_16" else 0,
@@ -672,6 +674,23 @@ def compute_meta_bonuses(save_data: dict) -> dict:
         if rid and rid in RELICS:
             _apply_bonus_dict(bon, RELICS[rid]["bonus"])
 
+    # Apply additive meta multipliers with balanced soft-caps so 97-node veterans feel strong without 70+ ROF / 800+ base dmg explosion!
+    dmg_add = bon.pop("_dmg_add", 0.0)
+    fr_add = bon.pop("_fr_add", 0.0)
+    spd_add = bon.pop("_spd_add", 0.0)
+    # Smooth diminishing returns above +150% additive bonus
+    eff_dmg_mul = 1.0 + (dmg_add if dmg_add <= 1.5 else 1.5 + (dmg_add - 1.5) * 0.45)
+    eff_fr_mul = 1.0 + (fr_add if fr_add <= 0.9 else 0.9 + (fr_add - 0.9) * 0.35)
+    eff_spd_mul = 1.0 + min(0.65, spd_add)
+    bon["damage"] = min(135.0, bon["damage"] * eff_dmg_mul)
+    bon["fire_rate"] = min(10.5, bon["fire_rate"] * eff_fr_mul)
+    bon["speed"] = min(560.0, bon["speed"] * eff_spd_mul)
+    bon["crit"] = min(0.65, bon["crit"])
+    bon["multishot"] = min(3, bon["multishot"])
+    bon["pierce"] = min(5, bon["pierce"])
+    bon["boss_dmg_mul"] = min(2.10, bon["boss_dmg_mul"])
+    bon["life_steal"] = min(0.10, bon["life_steal"])
+    bon["start_shield"] = min(4, bon["start_shield"])
     return bon
 
 
@@ -679,25 +698,25 @@ def _apply_bonus_dict(bon: dict, b: dict) -> None:
     if "max_hp" in b:
         bon["max_hp"] += b["max_hp"]
     if "damage_mul" in b:
-        bon["damage"] *= (1.0 + b["damage_mul"])
+        bon["_dmg_add"] = bon.get("_dmg_add", 0.0) + b["damage_mul"]
     if "speed_mul" in b:
-        bon["speed"] *= (1.0 + b["speed_mul"])
+        bon["_spd_add"] = bon.get("_spd_add", 0.0) + b["speed_mul"]
     if "fire_rate_mul" in b:
-        bon["fire_rate"] *= (1.0 + b["fire_rate_mul"])
+        bon["_fr_add"] = bon.get("_fr_add", 0.0) + b["fire_rate_mul"]
     if "crit" in b:
         bon["crit"] += b["crit"]
     if "armor" in b:
         bon["armor"] = min(0.42, bon["armor"] + b["armor"])
     if "dash_cd_mul" in b:
-        bon["dash_cd_mul"] = max(0.40, bon["dash_cd_mul"] + b["dash_cd_mul"])
+        bon["dash_cd_mul"] = max(0.45, bon["dash_cd_mul"] + b["dash_cd_mul"])
     if "ult_charge" in b:
-        bon["ult_charge"] += b["ult_charge"]
+        bon["ult_charge"] = min(2.4, bon["ult_charge"] + b["ult_charge"])
     if "magnet_mul" in b:
         bon["magnet_mul"] += b["magnet_mul"]
     if "gold_mul" in b:
-        bon["gold_mul"] += b["gold_mul"]
+        bon["gold_mul"] = min(2.8, bon["gold_mul"] + b["gold_mul"])
     if "exp_mul" in b:
-        bon["exp_mul"] += b["exp_mul"]
+        bon["exp_mul"] = min(2.4, bon["exp_mul"] + b["exp_mul"])
     if "pierce" in b:
         bon["pierce"] += b["pierce"]
     if "start_shield" in b:
@@ -705,17 +724,17 @@ def _apply_bonus_dict(bon: dict, b: dict) -> None:
     if "room_heal" in b:
         bon["room_heal"] += b["room_heal"]
     if "life_steal" in b:
-        bon["life_steal"] = min(0.20, bon["life_steal"] + b["life_steal"])
+        bon["life_steal"] = min(0.10, bon["life_steal"] + b["life_steal"])
     if "multishot" in b:
         bon["multishot"] += b["multishot"]
     if "boss_dmg_mul" in b:
         bon["boss_dmg_mul"] += b["boss_dmg_mul"]
     if "luck" in b:
-        bon["luck"] += b["luck"]
+        bon["luck"] = min(1.5, bon["luck"] + b["luck"])
     if "combo_bonus" in b:
-        bon["combo_bonus"] += b["combo_bonus"]
+        bon["combo_bonus"] = min(2.5, bon["combo_bonus"] + b["combo_bonus"])
     if "vent_pwr" in b:
-        bon["vent_pwr"] += b["vent_pwr"]
+        bon["vent_pwr"] = min(2.4, bon["vent_pwr"] + b["vent_pwr"])
 
 
 # ===========================================================================
@@ -903,7 +922,7 @@ UPGRADES: dict[str, dict] = {
     "solar_flamer":     {"id": "solar_flamer",     "name": "SOLAR FLAMER",     "kind": "weapon",   "max_lv": 5, "short": "Plasma Cone + Burn DoT",     "pair": "thermal_core"},
     "flak_cannon":      {"id": "flak_cannon",      "name": "FLAK SCATTERGUN",  "kind": "weapon",   "max_lv": 5, "short": "Wide Shotgun + Knockback",   "pair": "kinetic_coil"},
     "ricochet_chakram": {"id": "ricochet_chakram", "name": "RICOCHET CHAKRAM", "kind": "weapon",   "max_lv": 5, "short": "Bouncing Energy Disc",       "pair": "vector_lens"},
-    "gravity_tether":   {"id": "gravity_tether",   "name": "GRAVITY TETHER",   "kind": "weapon",   "max_lv": 5, "short": "Live Slow & Pull Beam",      "pair": "singularity_lens"},
+    "gravity_tether":   {"id": "gravity_tether",   "name": "GRAVITY TETHER",   "kind": "weapon",   "max_lv": 5, "mythic": True, "short": "MYTHIC: Steady Lock-On Slow Beam", "pair": "singularity_lens"},
     "orbital_beacon":   {"id": "orbital_beacon",   "name": "ORBITAL BEACON",   "kind": "weapon",   "max_lv": 5, "short": "Delayed Orbital Strike",     "pair": "targeting_array"},
     "swarm_nanites":    {"id": "swarm_nanites",    "name": "SWARM NANITES",    "kind": "weapon",   "max_lv": 5, "short": "Contagious DoT Swarm",       "pair": "hive_protocol"},
 
@@ -968,11 +987,12 @@ DUAL_FUSIONS: dict[str, dict] = {
     "fusion_void_chakram": {"id": "fusion_void_chakram", "name": "ECLIPSE CHAKRAM",    "weapon_a": "void_scythe",   "weapon_b": "ricochet_chakram", "short": "Bouncing Void Reaper Blades"},
 }
 
-# Wave 2: Draft Rarity Tiers for Module Cards
+# Wave 2: Draft Rarity Tiers for Module Cards (including super-rare MYTHIC tier!)
 DRAFT_RARITIES: dict[str, dict] = {
     "STANDARD":    {"label": "STANDARD",    "col": (110, 215, 245), "bonus_text": ""},
-    "OVERCLOCKED": {"label": "OVERCLOCKED", "col": (178, 128, 255), "bonus_text": "+8% DMG  +4% CRIT"},
-    "PROTOTYPE":   {"label": "PROTOTYPE",   "col": (255, 198, 72),  "bonus_text": "+15% DMG  +8% CRIT  +15 HP"},
+    "OVERCLOCKED": {"label": "OVERCLOCKED", "col": (178, 128, 255), "bonus_text": "+5% DMG  +3% CRIT"},
+    "PROTOTYPE":   {"label": "PROTOTYPE",   "col": (255, 198, 72),  "bonus_text": "+9% DMG  +5% CRIT  +15 HP"},
+    "MYTHIC":      {"label": "MYTHIC",      "col": (255, 86, 218),  "bonus_text": "SUPER RARE  +9% DMG  +5% CRIT"},
 }
 
 # ===========================================================================
@@ -1065,17 +1085,23 @@ RUN_MODIFIERS: list[dict] = [
 ]
 
 TEAM_BUFFS: list[dict] = [
-    {"id": "tb_big_shots",  "name": "TITAN SALVO",     "short": "+35% Ally Bullet Size & +12% Dmg", "col": (255, 198, 72)},
-    {"id": "tb_hyper_rof",  "name": "OVERCLOCK SQUAD", "short": "+22% Team Fire Rate",              "col": (72, 232, 255)},
-    {"id": "tb_fast_proj",  "name": "HYPERSONIC RAIL", "short": "+35% Bullet Speed & +1 Pierce",    "col": (178, 128, 255)},
-    {"id": "tb_aegis_wave", "name": "SQUADRON AEGIS",  "short": "+2 Shield & +25% Max HP",          "col": (84, 240, 178)},
-    {"id": "tb_crit_surge", "name": "APEX OPTICS",     "short": "+15% Team Crit & +30% Crit Dmg",   "col": (255, 118, 152)},
+    {"id": "tb_big_shots",  "name": "TITAN SALVO",     "short": "+20% Bullet Size & +6% Base Dmg",  "col": (255, 198, 72)},
+    {"id": "tb_hyper_rof",  "name": "OVERCLOCK SQUAD", "short": "+10% Team Fire Rate",              "col": (72, 232, 255)},
+    {"id": "tb_fast_proj",  "name": "HYPERSONIC RAIL", "short": "+20% Bullet Speed & +1 Pierce",    "col": (178, 128, 255)},
+    {"id": "tb_aegis_wave", "name": "SQUADRON AEGIS",  "short": "+1 Shield & +14% Max HP",          "col": (84, 240, 178)},
+    {"id": "tb_crit_surge", "name": "APEX OPTICS",     "short": "+7% Team Crit & +16% Crit Dmg",    "col": (255, 118, 152)},
 ]
 
 MAJOR_TEAM_BUFFS: list[dict] = [
-    {"id": "mtb_nova_core",   "name": "SOVEREIGN OVERDRIVE", "short": "+35% All Dmg, +1 Multishot & Full Heal", "col": (255, 204, 72)},
-    {"id": "mtb_chrono_flux", "name": "CHRONO ASCENSION",    "short": "+35% ROF, -30% Dash CD & +35% Ult",      "col": (72, 232, 255)},
-    {"id": "mtb_immortal",    "name": "CITADEL BLESSING",    "short": "+40% Max HP, +3 Shield & +15% Armor",    "col": (84, 240, 178)},
+    {"id": "mtb_nova_core",   "name": "SOVEREIGN OVERDRIVE", "short": "+8% Base Dmg, +1 Pierce & +25% Heal",        "col": (255, 204, 72)},
+    {"id": "mtb_chrono_flux", "name": "CHRONO ASCENSION",    "short": "+10% ROF, -14% Dash CD & +15% Ult Charge",   "col": (72, 232, 255)},
+    {"id": "mtb_immortal",    "name": "CITADEL BLESSING",    "short": "+16% Max HP, +1 Shield & +6% Armor",         "col": (84, 240, 178)},
+    {"id": "mtb_phantom",     "name": "PHANTOM THRUSTERS",   "short": "+12% Move Spd, -16% Dash CD & +1 Shield",    "col": (112, 218, 255)},
+    {"id": "mtb_precision",   "name": "PRECISION PROTOCOL",  "short": "+8% Crit Chance, +20% Crit Dmg & +1 Pierce", "col": (255, 118, 152)},
+    {"id": "mtb_siphon",      "name": "SIPHON MATRIX",       "short": "+1.5% Life Leech, +12 Room Heal & +12% HP",  "col": (190, 118, 255)},
+    {"id": "mtb_cataclysm",   "name": "CATACLYSM CORE",      "short": "+16% AoE Radius, +14% Ability Pwr & +14% DoT","col": (255, 138, 68)},
+    {"id": "mtb_ricochet",    "name": "PRISM RICOCHET",      "short": "+1 Bounce, +16% Bullet Spd & +1 Pierce",     "col": (92, 242, 215)},
+    {"id": "mtb_vanguard",    "name": "VANGUARD COMMAND",    "short": "+12% Boss Dmg, +15% Vent Pwr & +1 Shield",   "col": (255, 192, 92)},
 ]
 
 

@@ -107,13 +107,12 @@ def draw_ship_preview(
         hull_fill = (18, 21, 30)
     elif is_wire:
         hull_fill = (14, 18, 30, 65)
-    elif paint_id == "default":
-        hull_fill = (238, 244, 252)
     else:
+        # Distinct colored armor hull per spacecraft (no blinding white!)
         hull_fill = (
-            min(245, 145 + trim[0] // 3),
-            min(245, 145 + trim[1] // 3),
-            min(250, 150 + trim[2] // 3),
+            min(165, 38 + int(trim[0] * 0.42)),
+            min(165, 38 + int(trim[1] * 0.42)),
+            min(175, 46 + int(trim[2] * 0.42)),
         )
 
     def p(lx: float, ly: float) -> tuple[int, int]:

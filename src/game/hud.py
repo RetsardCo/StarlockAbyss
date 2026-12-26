@@ -543,38 +543,42 @@ class HUD:
     def draw_title(self, save_data: dict, mouse_pos: tuple[int, int], time_sec: float) -> None:
         self.clear()
         w, h = self.width, self.height
+        if not hasattr(self, "_title_hover_prog"):
+            self._title_hover_prog: dict[str, float] = {}
 
-        # 1. Left curved planetary/orbital horizon scrim over live-action background
-        arc_cx = -int(h * 0.74)
+        # 1. Responsive full-screen left orbital horizon scrim (never clips icons on windowed or fullscreen!)
+        min_icon_x = max(56, int(w * 0.055))
+        arc_r = int(h * 1.08)
+        rail_r = arc_r - max(82, int(w * 0.072))
+        outer_r = arc_r + max(42, int(w * 0.036))
+        y_top = h * 0.14
+        y_bot = h * 0.86
         arc_cy = h // 2
-        arc_r = int(h * 0.96)
-        rail_r = arc_r - 118
-        outer_r = arc_r + 56
+        max_dy = max(abs(y_top - arc_cy), abs(y_bot - arc_cy))
+        rail_edge_x = math.sqrt(max(1.0, rail_r * rail_r - max_dy * max_dy))
+        arc_cx = int(min_icon_x - rail_edge_x)
 
         def _arc_x(y_val: float, radius: float) -> float:
             dy = y_val - arc_cy
             rem = max(0.0, radius * radius - dy * dy)
             return arc_cx + math.sqrt(rem)
 
-        # Translucent left crescent backdrop so curved menu items pop over live combat
-        steps = 44
+        steps = 48
         curve_pts = [(_arc_x(i * h / steps, arc_r), i * h / steps) for i in range(steps + 1)]
         poly_pts = [(0.0, 0.0)] + curve_pts + [(0.0, float(h))]
         scrim = pygame.Surface((w, h), pygame.SRCALPHA)
-        pygame.draw.polygon(scrim, (5, 11, 22, 162), poly_pts)
-        # Soft atmospheric cyan-blue inner rim glow along the horizon curve
+        pygame.draw.polygon(scrim, (5, 11, 22, 168), poly_pts)
         if len(curve_pts) >= 2:
-            pygame.draw.lines(scrim, (64, 198, 245, 34), False, curve_pts, 14)
-            pygame.draw.lines(scrim, (112, 225, 255, 88), False, curve_pts, 4)
-            pygame.draw.lines(scrim, (200, 244, 255, 195), False, curve_pts, 2)
-        # Outer concentric orbital guide arc + inner button rail arc
+            pygame.draw.lines(scrim, (64, 198, 245, 32), False, curve_pts, 14)
+            pygame.draw.lines(scrim, (112, 225, 255, 86), False, curve_pts, 4)
+            pygame.draw.lines(scrim, (200, 244, 255, 190), False, curve_pts, 2)
         outer_pts = [(_arc_x(i * h / steps, outer_r), i * h / steps) for i in range(steps + 1)]
         rail_pts = [(_arc_x(i * h / steps, rail_r), i * h / steps) for i in range(steps + 1)]
-        pygame.draw.lines(scrim, (140, 212, 245, 70), False, outer_pts, 1)
-        pygame.draw.lines(scrim, (125, 208, 248, 92), False, rail_pts, 1)
+        pygame.draw.lines(scrim, (140, 212, 245, 64), False, outer_pts, 1)
+        pygame.draw.lines(scrim, (125, 208, 248, 88), False, rail_pts, 1)
         self.surface.blit(scrim, (0, 0))
 
-        # 2. Curved Orbital Menu Items along the left arc
+        # 2. Curved Orbital Menu Items with Smooth Cursor-Hover Slide & Rotating Reticle Animation
         menu_items = [
             ("ENTER ANCHORAGE", "enter_hub",          "dock",     "Dock at Anchorage Hub: Hangar, Skill Tree, Hunt & Endless"),
             ("QUICK LAUNCH",    "quick_launch",       "launch",   "Deploy immediately into Sector 1 with your active hull"),
@@ -584,53 +588,92 @@ class HUD:
             ("EXIT",            "quit",               "exit",     "Save pilot telemetry and exit Starlock Abyss"),
         ]
         n_items = len(menu_items)
-        y_top = h * 0.145
-        y_bot = h * 0.855
         hovered_tip: tuple[int, int, str] | None = None
 
         for idx, (label, action, icon_kind, tip) in enumerate(menu_items):
             frac = idx / max(1, n_items - 1)
             by = int(y_top + (y_bot - y_top) * frac)
-            bx = int(_arc_x(by, rail_r))
-            hit_rect = pygame.Rect(bx - 24, by - 22, 268, 44)
+            base_bx = int(_arc_x(by, rail_r))
+            hit_rect = pygame.Rect(base_bx - 26, by - 24, 290, 48)
             is_hov = hit_rect.collidepoint(mouse_pos)
             self.buttons.append((hit_rect, action, None))
 
-            # Subtle horizontal fade bar behind label
-            bar_w = 230
-            bar_h = 34
+            # Smooth spring-eased hover progress (0.0 -> 1.0)
+            prev_p = self._title_hover_prog.get(action, 0.0)
+            hp = prev_p + ((1.0 if is_hov else 0.0) - prev_p) * 0.24
+            if abs(hp) < 0.005:
+                hp = 0.0
+            self._title_hover_prog[action] = hp
+
+            slide_x = int(hp * 14.0)
+            bx = base_bx + slide_x
+            circ_col = config.UI_GOLD if action == "enter_hub" else (config.UI_CRIMSON if action == "quit" else config.UI_CYAN)
+            idle_col = (92, 188, 224)
+            draw_col = (
+                int(idle_col[0] + (circ_col[0] - idle_col[0]) * hp),
+                int(idle_col[1] + (circ_col[1] - idle_col[1]) * hp),
+                int(idle_col[2] + (circ_col[2] - idle_col[2]) * hp),
+            )
+
+            # Animated horizontal glow bar behind label
+            bar_w = int(226 + hp * 46)
+            bar_h = int(34 + hp * 6)
             bar_surf = pygame.Surface((bar_w, bar_h), pygame.SRCALPHA)
-            base_r, base_g, base_b = (42, 168, 220) if is_hov else (14, 28, 48)
-            max_a = 128 if is_hov else 82
-            for seg in range(10):
-                sa = int(max_a * (1.0 - seg / 10.0) ** 1.35)
-                sx0 = int(seg * (bar_w / 10.0))
-                sw = int(bar_w / 10.0) + 1
-                pygame.draw.rect(bar_surf, (base_r, base_g, base_b, sa), (sx0, 0, sw, bar_h))
+            br_r = int(14 + (draw_col[0] * 0.34 - 14) * hp)
+            br_g = int(28 + (draw_col[1] * 0.34 - 28) * hp)
+            br_b = int(48 + (draw_col[2] * 0.34 - 48) * hp)
+            max_a = int(84 + hp * 88)
+            for seg in range(12):
+                sa = int(max_a * (1.0 - seg / 12.0) ** 1.25)
+                sx0 = int(seg * (bar_w / 12.0))
+                sw = int(bar_w / 12.0) + 1
+                pygame.draw.rect(bar_surf, (br_r, br_g, br_b, sa), (sx0, 0, sw, bar_h))
+            if hp > 0.05:
+                pygame.draw.rect(bar_surf, (*draw_col, int(215 * hp)), (0, 0, 4, bar_h))
+                pygame.draw.line(bar_surf, (*draw_col, int(140 * hp)), (0, 0), (int(bar_w * 0.72), 0), 1)
+                pygame.draw.line(bar_surf, (*draw_col, int(140 * hp)), (0, bar_h - 1), (int(bar_w * 0.72), bar_h - 1), 1)
             self.surface.blit(bar_surf, (bx + 10, by - bar_h // 2))
 
-            # Circular orbital medallion on the rail
-            circ_col = config.UI_GOLD if (is_hov and action == "enter_hub") else (config.UI_CYAN if is_hov else (92, 188, 224))
-            if action == "quit" and is_hov:
-                circ_col = config.UI_CRIMSON
-            if is_hov:
-                pygame.draw.circle(self.surface, (*circ_col, 65), (bx, by), 26, 2)
-            pygame.draw.circle(self.surface, (8, 16, 30, 232), (bx, by), 21)
-            pygame.draw.circle(self.surface, circ_col, (bx, by), 21, 2 if is_hov else 1)
-            self._draw_title_menu_icon(icon_kind, bx, by, circ_col)
+            # Animated connector tick from orbital rail to shifted medallion
+            if hp > 0.05:
+                pygame.draw.line(self.surface, (*draw_col, int(185 * hp)), (base_bx, by), (bx - 21, by), 2)
+                pygame.draw.circle(self.surface, draw_col, (base_bx, by), 3)
 
-            # Uppercase menu label
-            txt_col = (248, 252, 255) if is_hov else (198, 218, 236)
+            # Circular orbital medallion + pulsing rotating reticle on hover
+            med_r = int(21 + hp * 3.5)
+            if hp > 0.04:
+                pulse_r = med_r + 4 + int(3.0 * math.sin(time_sec * 7.5 + idx))
+                pygame.draw.circle(self.surface, (*draw_col, int(72 * hp)), (bx, by), pulse_r, 2)
+                ret_a = time_sec * 2.4 + idx
+                for seg_k in range(4):
+                    a0 = ret_a + seg_k * (math.pi * 0.5)
+                    a1 = a0 + 0.55
+                    pts = [
+                        (bx + int(math.cos(a0 + (a1 - a0) * t / 4.0) * (med_r + 7)),
+                         by + int(math.sin(a0 + (a1 - a0) * t / 4.0) * (med_r + 7)))
+                        for t in range(5)
+                    ]
+                    pygame.draw.lines(self.surface, draw_col, False, pts, 2)
+            pygame.draw.circle(self.surface, (8, 16, 30, 236), (bx, by), med_r)
+            pygame.draw.circle(self.surface, draw_col, (bx, by), med_r, 2 if hp > 0.3 else 1)
+            self._draw_title_menu_icon(icon_kind, bx, by, draw_col)
+
+            # Uppercase menu label (slides & brightens smoothly)
+            txt_col = (
+                int(198 + 52 * hp),
+                int(218 + 36 * hp),
+                int(236 + 19 * hp),
+            )
             lbl_surf = self.f_bold.render(label, True, txt_col)
             self.surface.blit(lbl_surf, (bx + 32, by - lbl_surf.get_height() // 2))
 
             if is_hov:
-                hovered_tip = (bx + 210, by - 16, tip)
+                hovered_tip = (bx + 230, by - 16, tip)
 
-        # 3. Center-Right Circular Orbital Title Emblem (Endless Space 2 style)
+        # 3. Center-Right Circular Orbital Title Emblem (scaled cleanly to full screen)
         em_cx = int(w * 0.635)
         em_cy = int(h * 0.465)
-        main_r = min(154, int(min(w, h) * 0.215))
+        main_r = max(112, min(172, int(min(w, h) * 0.225)))
 
         # Subtle circular dark radial scrim so title reads crisply over live combat
         em_scrim = pygame.Surface((main_r * 2 + 70, main_r * 2 + 70), pygame.SRCALPHA)
@@ -879,15 +922,23 @@ class HUD:
                 act, None, config.UI_MINT if on else config.UI_MUTED, mouse_pos,
             )
 
-        y_nav = rect.y + 382
-        self._button(pygame.Rect(rect.x + 24, y_nav, left_w - 48, 42), "RESUME", "close_settings", None, config.UI_MINT, mouse_pos)
+        can_extract = bool(in_combat and world is not None and getattr(world, "endless_mode", False) and not getattr(world, "run_over", False))
         bw_half = (left_w - 60) // 2
-        if in_combat:
-            self._button(pygame.Rect(rect.x + 24, y_nav + 54, bw_half, 38), "ANCHORAGE", "return_hub", None, config.UI_GOLD, mouse_pos)
-            self._button(pygame.Rect(rect.x + 36 + bw_half, y_nav + 54, bw_half, 38), "TITLE SCREEN", "to_title", None, config.UI_CRIMSON, mouse_pos)
+        if can_extract:
+            y_nav = rect.y + 362
+            self._button(pygame.Rect(rect.x + 24, y_nav, left_w - 48, 40), "RESUME", "close_settings", None, config.UI_MINT, mouse_pos)
+            self._button(pygame.Rect(rect.x + 24, y_nav + 48, left_w - 48, 40), "END & CLAIM LOOT (EXTRACT)", "extract_endless", None, config.UI_GOLD, mouse_pos)
+            self._button(pygame.Rect(rect.x + 24, y_nav + 96, bw_half, 38), "ANCHORAGE", "return_hub", None, config.UI_CYAN, mouse_pos)
+            self._button(pygame.Rect(rect.x + 36 + bw_half, y_nav + 96, bw_half, 38), "TITLE SCREEN", "to_title", None, config.UI_CRIMSON, mouse_pos)
         else:
-            self._button(pygame.Rect(rect.x + 24, y_nav + 54, bw_half, 38), "TITLE SCREEN", "to_title", None, config.UI_GOLD, mouse_pos)
-            self._button(pygame.Rect(rect.x + 36 + bw_half, y_nav + 54, bw_half, 38), "QUIT GAME", "quit", None, config.UI_CRIMSON, mouse_pos)
+            y_nav = rect.y + 382
+            self._button(pygame.Rect(rect.x + 24, y_nav, left_w - 48, 42), "RESUME", "close_settings", None, config.UI_MINT, mouse_pos)
+            if in_combat:
+                self._button(pygame.Rect(rect.x + 24, y_nav + 54, bw_half, 38), "ANCHORAGE (SAVE)", "return_hub", None, config.UI_GOLD, mouse_pos)
+                self._button(pygame.Rect(rect.x + 36 + bw_half, y_nav + 54, bw_half, 38), "TITLE SCREEN", "to_title", None, config.UI_CRIMSON, mouse_pos)
+            else:
+                self._button(pygame.Rect(rect.x + 24, y_nav + 54, bw_half, 38), "TITLE SCREEN", "to_title", None, config.UI_GOLD, mouse_pos)
+                self._button(pygame.Rect(rect.x + 36 + bw_half, y_nav + 54, bw_half, 38), "QUIT GAME", "quit", None, config.UI_CRIMSON, mouse_pos)
 
         # Right Column: ICON-FIRST Tactical Loadout (Stat Icon Chips + Module Icon Grid + Visual Combo Icons!)
         if show_loadout and world is not None:
@@ -933,7 +984,7 @@ class HUD:
             my = rpanel.y + 104
             pygame.draw.line(self.surface, (42, 56, 86), (rpanel.x + 12, my - 6), (rpanel.right - 12, my - 6), 1)
             hull_lbl = HULL_MUTATORS.get(p.hull_mutator, {}).get("name", "BASE") if p.hull_mutator else "BASE"
-            self.surface.blit(self.f_small.render(f"MODULES ({len(p.upgrades)})  |  HULL: {hull_lbl}", True, config.UI_CYAN), (rpanel.x + 14, my))
+            self.surface.blit(self.f_small.render(f"MODULES ({len(p.upgrades)}/10)  |  HULL: {hull_lbl}", True, config.UI_CYAN), (rpanel.x + 14, my))
             mods = sorted(p.upgrades.items(), key=lambda kv: (-kv[1], kv[0]))
             hovered_mod: tuple[str, int, dict] | None = None
             if not mods:
@@ -1012,6 +1063,77 @@ class HUD:
                 self._panel(tip, border_col=config.UI_GOLD, fill=(10, 14, 28, 248), radius=7)
                 tt = self.f_small.render(f"{md.get('name', mid)}  LV {mlv}/{md.get('max_lv', 5)}  —  {md.get('short', '')}", True, config.UI_GOLD)
                 self.surface.blit(tt, (tip.x + 10, tip.centery - tt.get_height() // 2))
+
+    def draw_resume_prompt(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
+        """Modal prompt asking whether to continue an auto-saved Campaign, Endless, or Hunt adventure."""
+        ar = save_data.get("active_run")
+        if not isinstance(ar, dict):
+            return
+        self.buttons.clear()
+        self.sliders.clear()
+        dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        dim.fill((4, 7, 16, 210))
+        self.surface.blit(dim, (0, 0))
+
+        mw, mh = 560, 350
+        rect = pygame.Rect((self.width - mw) // 2, (self.height - mh) // 2, mw, mh)
+        mode = ar.get("mode", "campaign")
+        accent = config.UI_CRIMSON if mode == "endless" else (config.UI_GOLD if mode == "hunt" else config.UI_CYAN)
+        self._panel(rect, border_col=accent, fill=(10, 15, 28, 250), radius=14)
+
+        hdr = self.f_h1.render("CONTINUE YOUR ADVENTURE?", True, accent)
+        self.surface.blit(hdr, hdr.get_rect(centerx=rect.centerx, y=rect.y + 22))
+        sub = self.f_small.render(f"UNFINISHED RUN DETECTED  |  SAVED {ar.get('saved_at', '')}", True, config.UI_MUTED)
+        self.surface.blit(sub, sub.get_rect(centerx=rect.centerx, y=rect.y + 58))
+        pygame.draw.line(self.surface, (42, 56, 86), (rect.x + 24, rect.y + 82), (rect.right - 24, rect.y + 82), 1)
+
+        # Info Card: Ship preview + Mode / Stage + HP / Level / Loot
+        ps = ar.get("player", {})
+        sid = str(ps.get("ship_id", save_data.get("selected_ship", "vex_09")))
+        ship_name = SHIPS.get(sid, {}).get("name", sid.upper())
+        diff_i = max(0, min(len(DIFFICULTY_TIERS) - 1, int(ar.get("difficulty_idx", 0))))
+        diff_nm = DIFFICULTY_TIERS[diff_i]["name"]
+        if mode == "endless":
+            stage_txt = f"ENDLESS ABYSS  //  LOOP {ar.get('endless_loop', 1)}  ({diff_nm})"
+        elif mode == "hunt":
+            stage_txt = f"SOVEREIGN HUNT  //  STAGE {int(ar.get('hunt_stage', 0)) + 1}/10  ({diff_nm})"
+        else:
+            sec_i = max(0, min(len(SECTORS) - 1, int(ar.get("sector_idx", 0))))
+            stage_txt = f"{SECTORS[sec_i]['name']}  //  ORBIT {ar.get('orbit', 1)}  ({diff_nm})"
+
+        card = pygame.Rect(rect.x + 24, rect.y + 96, rect.w - 48, 154)
+        self._panel(card, border_col=(52, 68, 102), fill=(16, 22, 40, 236), radius=10)
+        owned_ship = save_data.get("owned_ships", {}).get(sid, {})
+        icons.draw_ship_preview(
+            self.surface, card.x + 56, card.centery, 1.05, sid,
+            owned_ship.get("parts"), locked=False,
+            paint_id=owned_ship.get("paint", "default"),
+            skin_id=owned_ship.get("skin", "standard"),
+        )
+
+        ix = card.x + 114
+        self.surface.blit(self.f_bold.render(stage_txt, True, accent), (ix, card.y + 14))
+        self.surface.blit(self.f_bold.render(f"{ship_name}   |   LV {ps.get('level', 1)}   |   MODS {len(ps.get('upgrades', {}))}/10", True, config.UI_TEXT), (ix, card.y + 40))
+
+        # HP bar
+        hp = float(ps.get("hp", 100.0))
+        mhp = max(1.0, float(ps.get("max_hp", 100.0)))
+        hbar = pygame.Rect(ix, card.y + 68, card.right - ix - 20, 14)
+        pygame.draw.rect(self.surface, (26, 34, 54), hbar, border_radius=5)
+        pygame.draw.rect(self.surface, config.UI_MINT, (hbar.x, hbar.y, int(hbar.w * max(0.0, min(1.0, hp / mhp))), hbar.h), border_radius=5)
+        htxt = self.f_small.render(f"HULL {int(hp)}/{int(mhp)}   SHIELD {int(ps.get('shield', 0))}", True, config.UI_TEXT)
+        self.surface.blit(htxt, (ix, card.y + 88))
+
+        # Banked loot summary
+        rm_m, rm_s = divmod(int(float(ar.get("run_time", 0.0))), 60)
+        loot_txt = f"AETH +{ar.get('aether_earned', 0)}   SHARDS +{ar.get('shards_earned', 0)}   CORES +{ar.get('cores_earned', 0)}   TIME {rm_m:02d}:{rm_s:02d}"
+        self.surface.blit(self.f_small.render(loot_txt, True, config.UI_GOLD), (ix, card.y + 116))
+
+        # Action buttons
+        bw = (rect.w - 60) // 2
+        by = rect.bottom - 68
+        self._button(pygame.Rect(rect.x + 24, by, bw, 46), "CONTINUE ADVENTURE", "resume_adventure", None, config.UI_MINT, mouse_pos)
+        self._button(pygame.Rect(rect.x + 36 + bw, by, bw, 46), "ABANDON RUN", "discard_adventure", None, config.UI_CRIMSON, mouse_pos)
 
     # -----------------------------------------------------------------------
     # 4. MODALS (Hangar, Engineering, Skills, Relics, Codex, Warp, Hunt, Endless, Profile)
@@ -1591,23 +1713,33 @@ class HUD:
         rx = left.right + 16
         rw = rect.right - 22 - rx
         row_h = 94
+        max_lv = 10
         for idx, part in enumerate(SHIP_PARTS):
             pid = part["id"]
-            lv = parts.get(pid, 1)
+            lv = min(max_lv, max(1, int(parts.get(pid, 1))))
             cost = part_upgrade_cost(pid, lv)
             row = pygame.Rect(rx, rect.y + 72 + idx * (row_h + 10), rw, row_h)
-            self._panel(row, border_col=config.UI_CYAN if lv < 5 else config.UI_GOLD, fill=(14, 20, 34, 238), radius=10)
+            self._panel(row, border_col=config.UI_CYAN if lv < max_lv else config.UI_GOLD, fill=(14, 20, 34, 238), radius=10)
 
-            icons.draw_part_icon(self.surface, pid, row.x + 36, row.centery, 20, config.UI_GOLD if lv == 5 else config.UI_CYAN)
-            self.surface.blit(self.f_h2.render(part["name"], True, config.UI_TEXT), (row.x + 74, row.y + 14))
-            self.surface.blit(self.f_small.render(part["stat"], True, config.UI_MINT), (row.x + 74, row.y + 40))
-
-            for pi in range(5):
-                pr = pygame.Rect(row.x + 74 + pi * 28, row.y + 64, 22, 10)
-                pygame.draw.rect(self.surface, config.UI_GOLD if pi < lv else (32, 42, 64), pr, border_radius=3)
-
+            icons.draw_part_icon(self.surface, pid, row.x + 36, row.centery, 20, config.UI_GOLD if lv >= max_lv else config.UI_CYAN)
+            self.surface.blit(self.f_h2.render(part["name"], True, config.UI_TEXT), (row.x + 74, row.y + 12))
+            lv_badge = self.f_small.render(f"LV {lv}/{max_lv}", True, config.UI_GOLD if lv >= max_lv else config.UI_CYAN)
             btn = pygame.Rect(row.right - 156, row.centery - 20, 140, 40)
-            if lv >= 5:
+            self.surface.blit(lv_badge, (btn.x - lv_badge.get_width() - 16, row.y + 16))
+            self.surface.blit(self.f_small.render(part["stat"], True, config.UI_MINT), (row.x + 74, row.y + 38))
+
+            # 10 upgrade pips filling cleanly right up to the Upgrade/MAXED button (zero negative space!)
+            pip_x0 = row.x + 74
+            pip_avail = max(120, (btn.x - 16) - pip_x0)
+            pip_gap = 6
+            pip_w = max(10, (pip_avail - pip_gap * (max_lv - 1)) // max_lv)
+            for pi in range(max_lv):
+                pr = pygame.Rect(pip_x0 + pi * (pip_w + pip_gap), row.y + 64, pip_w, 12)
+                pygame.draw.rect(self.surface, config.UI_GOLD if pi < lv else (32, 42, 64), pr, border_radius=3)
+                if pi < lv:
+                    pygame.draw.rect(self.surface, (255, 236, 165), pr, 1, border_radius=3)
+
+            if lv >= max_lv:
                 self._button(btn, "MAXED", "noop", None, config.UI_GOLD, mouse_pos, disabled=True)
             else:
                 self._button(btn, f"UPGRADE ({cost})", "upgrade_part", pid, config.UI_GOLD, mouse_pos, disabled=(aeth < cost))

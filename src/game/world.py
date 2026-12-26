@@ -279,7 +279,11 @@ class GameWorld:
         return DIFFICULTY_TIERS[idx]
 
     def _coop_hp_mul(self) -> float:
-        return {1: 1.0, 2: 1.75, 3: 2.40, 4: 3.00}.get(self.coop_players, 1.0)
+        return {1: 1.0, 2: 1.65, 3: 2.25, 4: 2.80}.get(self.coop_players, 1.0)
+
+    def _coop_buff_mul(self) -> float:
+        """Attenuates squadron-wide buff magnitude in Co-Op so 2P-4P teams stay balanced with Solo."""
+        return {1: 1.0, 2: 0.78, 3: 0.66, 4: 0.58}.get(self.coop_players, 1.0)
 
     def _shard_multiplier(self) -> float:
         mod_bonus = sum(m["shard_mul"] for m in RUN_MODIFIERS if m["id"] in self.active_modifiers)
@@ -472,7 +476,7 @@ class GameWorld:
         stage_i = self.endless_boss_idx
         bid = boss_cycle[stage_i % len(boss_cycle)]
 
-        # PHASE 0: COMBAT ROOM (2 escalating waves of enemies scaled by Loop difficulty)
+        # PHASE 0: MULTI-WAVE COMBAT GAUNTLET (4 escalating groups of normal enemies like Campaign!)
         if self.endless_phase == 0:
             pools = [
                 ["chaser", "shooter", "charger", "splitter"],
@@ -482,19 +486,21 @@ class GameWorld:
                 ["phantom_blink", "sentinel", "aegis_medic", "bulwark", "artillery", "sniper"],
             ]
             pool = pools[min(len(pools) - 1, stage_i + (loop_n - 1))]
-            w1_cnt = min(14, 5 + stage_i + (loop_n - 1) * 2)
-            w2_cnt = min(16, 6 + stage_i + (loop_n - 1) * 2)
-            if "mod_big_swarm" in self.active_modifiers:
-                w1_cnt = min(18, int(w1_cnt * 1.4))
-                w2_cnt = min(20, int(w2_cnt * 1.4))
-            w1 = [random.choice(pool) for _ in range(w1_cnt)]
-            w2 = [random.choice(pool) for _ in range(w2_cnt)]
-            for kind in w1:
+            swarm_mul = 2.4 if "mod_big_swarm" in self.active_modifiers else 1.0
+            wave_counts = [
+                min(32, int((7 + stage_i + (loop_n - 1) * 2) * swarm_mul)),
+                min(34, int((9 + stage_i + (loop_n - 1) * 2) * swarm_mul)),
+                min(36, int((10 + stage_i + (loop_n - 1) * 2) * swarm_mul)),
+                min(38, int((12 + stage_i + (loop_n - 1) * 3) * swarm_mul)),
+            ]
+            waves = [[random.choice(pool) for _ in range(cnt)] for cnt in wave_counts]
+            for kind in waves[0]:
                 self._spawn_enemy(kind, edge_spawn=True)
-            self.endless_room_waves = [w2]
+            self.endless_room_waves = waves[1:]
             self.endless_room_active = True
             self.sound.set_bgm("combat")
-            self._show_banner(f"LOOP {loop_n}  —  SECTOR {stage_i + 1}/5 COMBAT ROOM", config.UI_CYAN, 2.2)
+            sw_tag = " [SWARM x2.4]" if swarm_mul > 1.0 else ""
+            self._show_banner(f"LOOP {loop_n}  —  SECTOR {stage_i + 1}/5  |  4 WAVES{sw_tag}", config.UI_CYAN, 2.4)
             return
 
         # PHASE 1: VANGUARD SEMI-BOSS (plus escorts on Loop 2+)
@@ -906,6 +912,10 @@ class GameWorld:
             if self.run_over or self.pending_draft is not None or self.pending_anomaly is not None or self.pending_mutator is not None or self.pending_team_buff is not None:
                 return
             self.run_time += dt
+            self._autosave_timer = getattr(self, "_autosave_timer", 0.0) + dt
+            if self._autosave_timer >= 12.0:
+                self._autosave_timer = 0.0
+                self.save_active_run_checkpoint()
             if self._all_bosses() and (not self.is_miniboss) and not self.endless_mode:
                 self.boss_fight_timer += dt
             self.lifesteal_pool_timer += dt
@@ -1627,13 +1637,13 @@ class GameWorld:
             self.missile_cd -= dt
             if self.missile_cd <= 0.0 and targets:
                 is_evo = "evo_tempest" in p.evolutions
-                self.missile_cd = max(0.55, 1.55 - m_lv * 0.16) * (0.75 if is_evo else 1.0)
-                count = (3 + m_lv // 2) if is_evo else (1 + (m_lv >= 3))
+                self.missile_cd = max(0.55, 1.55 - m_lv * 0.16) * (0.82 if is_evo else 1.0)
+                count = (3 + m_lv // 3) if is_evo else (1 + (m_lv >= 3))
                 for i in range(count):
                     ang = p.angle + (i - (count - 1) * 0.5) * 0.45
                     self.bullets.append(Bullet(
                         x=p.x, y=p.y, vx=math.cos(ang) * 420.0, vy=math.sin(ang) * 420.0,
-                        damage=dmg_base * (1.85 if is_evo else 1.35) * p.ability_pwr,
+                        damage=dmg_base * (1.28 if is_evo else 1.15) * p.ability_pwr,
                         radius=7.5, life=2.8, friendly=True,
                         col=config.COL_ALLY_LIGHTNING if is_evo else config.COL_ALLY_MISSILE,
                         kind="missile", aoe=75.0 if is_evo else 46.0,
@@ -1717,7 +1727,7 @@ class GameWorld:
                     ang = math.atan2(tgt.y - dy, tgt.x - dx)
                     self.bullets.append(Bullet(
                         x=dx, y=dy, vx=math.cos(ang) * 780.0, vy=math.sin(ang) * 780.0,
-                        damage=dmg_base * (1.05 if is_evo else 0.65),
+                        damage=dmg_base * (0.72 if is_evo else 0.58),
                         radius=4.8, life=1.25, friendly=True, col=config.COL_ALLY_DRONE, kind="bolt",
                     ))
 
@@ -1800,7 +1810,7 @@ class GameWorld:
                     self.bullets.append(Bullet(
                         x=p.x + math.cos(ang) * 16.0, y=p.y + math.sin(ang) * 16.0,
                         vx=math.cos(ang) * spd, vy=math.sin(ang) * spd,
-                        damage=dmg_base * (0.78 if is_evo else 0.56) * p.ability_pwr,
+                        damage=dmg_base * (0.42 if is_evo else 0.45) * p.ability_pwr,
                         radius=11.0 if is_evo else 9.0, life=0.48 if is_evo else 0.42,
                         friendly=True, col=(2.65, 1.35, 0.25),
                         kind="flame", pierce=3, burn_sec=3.2,
@@ -1850,7 +1860,7 @@ class GameWorld:
                         kind="chakram", bounces=bounces, crit=is_evo,
                     ))
 
-        # 13. Gravity Tether / Eclipse Tether (Continuous Slow + Pull Beam!)
+        # 13. MYTHIC Gravity Tether / Eclipse Tether (Soul-Knight-style steady low-DPS lock-on beam!)
         self.tether_links.clear()
         gt_lv = p.upgrades.get("gravity_tether", 0)
         if gt_lv > 0 and targets:
@@ -1858,10 +1868,11 @@ class GameWorld:
             max_tethers = 3 if is_evo else (1 + (gt_lv >= 4))
             sorted_t = sorted(targets, key=lambda h: math.hypot(h.x - p.x, h.y - p.y))
             for tgt in sorted_t[:max_tethers]:
-                if math.hypot(tgt.x - p.x, tgt.y - p.y) <= (460.0 if is_evo else 360.0):
+                if math.hypot(tgt.x - p.x, tgt.y - p.y) <= (440.0 if is_evo else 340.0):
                     self.tether_links.append((p.x, p.y, tgt.x, tgt.y, is_evo))
                     tgt.slow_timer = max(tgt.slow_timer, 0.35)
-                    dps = dmg_base * (1.85 if is_evo else (0.75 + gt_lv * 0.18)) * p.ability_pwr
+                    # Modest steady Soul-Knight beam tick DPS so boss fights still require real dodging!
+                    dps = dmg_base * (0.52 if is_evo else (0.18 + gt_lv * 0.05)) * min(2.2, p.ability_pwr)
                     self._damage_hostile(tgt, dps * dt, crit=False, source="lightning_aoe")
                     # Pull nearby enemies toward the tethered target
                     pull_r = (190.0 if is_evo else 135.0) * p.aoe_mul
@@ -3042,14 +3053,15 @@ class GameWorld:
         if h.shred_timer > 0.0:
             dmg *= 1.35
         if isinstance(h, Boss):
-            dmg *= self.player.boss_dmg_mul
-            # ASSASSIN Role Perk: +28% execution damage vs low-HP Bosses!
+            dmg *= min(2.2, self.player.boss_dmg_mul)
             if SHIP_ROLE_MAP.get(self.player.ship_id) == "ASSASSIN" and (h.hp / max(1.0, h.max_hp)) <= 0.35:
-                dmg *= 1.28
-            cap = h.max_hp * 0.065
+                dmg *= 1.20
+            # Strict anti-one-shot boss DPS window cap (~24-34s 3-bar boss fights so dodging always matters!)
+            cap = h.max_hp * 0.036
             rem = max(0.0, cap - self.boss_dps_window_dmg)
             if dmg > rem:
-                dmg = rem + (dmg - rem) * 0.12
+                dmg = rem + (dmg - rem) * 0.015
+            dmg = min(dmg, h.max_hp * 0.045)
             self.boss_dps_window_dmg += dmg
         if isinstance(h, Enemy) and h.mutation == "ground" and source == "lightning_aoe":
             dmg *= 0.55
@@ -3171,19 +3183,23 @@ class GameWorld:
             if self.endless_mode:
                 smul = self._shard_multiplier()
                 hmul = self._diff_spec().get("heal_mul", 0.90)
+                # Lower Endless Aetherium gains on Easy & 0-mod runs to prevent trivial coin farming
+                diff_coin = (0.35, 0.55, 0.85, 1.15)[min(3, max(0, self.difficulty_idx))]
+                mod_coin = 1.0 + len(self.active_modifiers) * 0.12
+                ec_mul = diff_coin * mod_coin
                 if self.endless_phase == 1:
                     # Vanguard Semi-Boss defeated -> Team Buff + advance to Final Bosses!
                     self.is_miniboss = False
                     shard_gain = max(1, int(round((1 + self.endless_loop) * smul)))
                     self.shards_earned += shard_gain
-                    self.aether_earned += int((55 + self.endless_loop * 20) * self.player.gold_mul)
+                    self.aether_earned += max(4, int((26 + self.endless_loop * 8) * self.player.gold_mul * ec_mul))
                     self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.15 * hmul)
                     self.endless_phase = 2
                     self.endless_wave_delay = 1.3
                     self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS)))
                     self._show_banner(f"VANGUARD SLAIN  +{shard_gain} SHARDS  —  SOVEREIGNS INCOMING", config.UI_ORANGE, 2.5)
                     return
-                # Final Boss(es) defeated -> Major Team Buff + Exo-Rig Boss Drops (only if Planet 10 cleared!)
+                # Final Boss(es) defeated -> Roll 3 of 9 Major Squadron Blessings + Exo-Rig Drops
                 self.endless_bosses_slain += 1
                 shard_gain = max(2, int(round((3 + self.endless_loop * 2) * smul)))
                 self.shards_earned += shard_gain
@@ -3192,7 +3208,7 @@ class GameWorld:
                 if edrops:
                     self.exo_drops_earned.extend(edrops)
                     self.texts.append(FloatingText(h.x, h.y + 42, f"EXO DROP x{len(edrops)}!", config.UI_GOLD, 1.15, 1.15))
-                self.aether_earned += int((95 + self.endless_loop * 40) * self.player.gold_mul)
+                self.aether_earned += max(8, int((48 + self.endless_loop * 16) * self.player.gold_mul * ec_mul))
                 self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.22 * hmul)
                 self.endless_phase = 0
                 self.endless_boss_idx += 1
@@ -3202,7 +3218,8 @@ class GameWorld:
                     self.endless_loop += 1
                     loop_done = True
                 self.endless_wave_delay = 1.5
-                self.pending_team_buff = list(MAJOR_TEAM_BUFFS)
+                self.pending_team_buff = random.sample(MAJOR_TEAM_BUFFS, min(3, len(MAJOR_TEAM_BUFFS)))
+                self.save_active_run_checkpoint()
                 self._show_banner(f"LOOP {self.endless_loop} BEGINS! DIFFICULTY UP  +{shard_gain} SHARDS" if loop_done else f"SOVEREIGN SLAIN  +{shard_gain} SHARDS", config.UI_GOLD, 2.8)
                 return
             # 2. SOVEREIGN HUNT ALL-BOSSES GAUNTLET
@@ -3219,7 +3236,8 @@ class GameWorld:
                     self._finish_run(victory=True)
                     return
                 self.endless_wave_delay = 1.2
-                self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS))) if was_mb else list(MAJOR_TEAM_BUFFS)
+                self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS))) if was_mb else random.sample(MAJOR_TEAM_BUFFS, min(3, len(MAJOR_TEAM_BUFFS)))
+                self.save_active_run_checkpoint()
                 self._show_banner(f"STAGE {self.hunt_stage}/10 CLEARED  +{shard_gain} SHARDS", config.UI_GOLD, 2.4)
                 return
             # 3. CAMPAIGN MINI-BOSS & FINAL BOSS
@@ -3459,8 +3477,10 @@ class GameWorld:
                     "next_lv": "MAX", "short": evo["short"], "pair_label": "EVOLVED",
                 })
 
-        # 3. Eligible Modules partitioned by tier (Boss Signatures strictly gated to Mini-Bosses & deep Orbits!)
+        # 3. Eligible Modules with 10-Module Build Cap + Super-Rare MYTHIC Gate (Gravity Tether)!
+        at_mod_cap = len(p.upgrades) >= 10
         normal_pool: list[dict] = []
+        mythic_pool: list[dict] = []
         pact_pool: list[dict] = []
         boss_sig_pool: list[dict] = []
         for uid, u in UPGRADES.items():
@@ -3468,19 +3488,28 @@ class GameWorld:
                 continue
             if p.upgrades.get(uid, 0) >= u["max_lv"]:
                 continue
+            # Enforce 10-module build cap: once you own 10 unique modules, only upgrade owned ones!
+            if at_mod_cap and uid not in p.upgrades:
+                continue
             if u["kind"] == "boss_sig":
                 if u.get("boss_req") in defeated_bosses:
                     boss_sig_pool.append(u)
             elif u["kind"] == "pact":
                 pact_pool.append(u)
+            elif u.get("mythic") and uid not in p.upgrades:
+                mythic_pool.append(u)
             else:
                 normal_pool.append(u)
 
         random.shuffle(normal_pool)
+        random.shuffle(mythic_pool)
         random.shuffle(pact_pool)
         random.shuffle(boss_sig_pool)
 
         chosen: list[dict] = []
+        # Super-Rare MYTHIC roll (~5% base + small luck scaling) for unowned Mythic weapons like Gravity Tether
+        if len(cards) + len(chosen) < 3 and mythic_pool and random.random() < min(0.11, 0.045 + luck * 0.05):
+            chosen.append(mythic_pool.pop())
         # Boss Signature: 55% trophy roll on Mini-Boss kill; otherwise ONLY Orbit 3+ at rare 3%..9% (max 1 per run)
         if len(cards) + len(chosen) < 3 and boss_sig_pool:
             if from_miniboss and random.random() < 0.55:
@@ -3491,12 +3520,10 @@ class GameWorld:
         if len(cards) + len(chosen) < 3 and pact_pool and random.random() < min(0.28, 0.08 + luck * 0.12):
             chosen.append(pact_pool.pop())
 
-        # Fill remaining slots from standard Weapons & Passives
         for u in normal_pool:
             if len(cards) + len(chosen) >= 3:
                 break
             chosen.append(u)
-        # Fallback only from Pacts if standard pool is exhausted (never leak Boss Signatures!)
         for u in pact_pool:
             if len(cards) + len(chosen) >= 3:
                 break
@@ -3507,7 +3534,7 @@ class GameWorld:
             if len(cards) >= 3:
                 break
             pair_u = UPGRADES.get(u.get("pair", ""))
-            rarity = self._roll_card_rarity(u["kind"])
+            rarity = "MYTHIC" if u.get("mythic") else self._roll_card_rarity(u["kind"])
             pair_lbl = pair_u["name"] if pair_u else ("BOSS SIGNATURE" if u["kind"] == "boss_sig" else ("RISK / REWARD PACT" if u["kind"] == "pact" else ""))
             cards.append({
                 "id": u["id"], "name": u["name"], "kind": u["kind"], "rarity": rarity,
@@ -3574,66 +3601,70 @@ class GameWorld:
             p.upgrades[cid] = p.upgrades.get(cid, 0) + 1
             if card.get("kind") == "boss_sig":
                 self.boss_sigs_drafted += 1
-            # Apply Wave 2 Rarity Stat Bonus
+            # Balanced additive-style damage boost (prevents exponential 40,000+ one-shot inflation!)
+            base_d = max(14.0, compute_meta_bonuses(self.save_data)["damage"])
+            dmg_cap = base_d * 4.2
+            def _boost_dmg(pct: float) -> None:
+                p.damage = min(dmg_cap, p.damage + base_d * pct)
+
             if rarity == "OVERCLOCKED":
-                p.damage *= 1.08
-                p.crit_chance += 0.04
-            elif rarity == "PROTOTYPE":
-                p.damage *= 1.15
-                p.crit_chance += 0.08
+                _boost_dmg(0.05)
+                p.crit_chance = min(0.85, p.crit_chance + 0.03)
+            elif rarity in ("PROTOTYPE", "MYTHIC"):
+                _boost_dmg(0.09)
+                p.crit_chance = min(0.85, p.crit_chance + 0.05)
                 p.max_hp += 15.0
                 p.hp = min(p.max_hp, p.hp + 15.0)
 
             if cid == "crit_optics":
-                p.crit_chance += 0.10
-                p.crit_mult += 0.22
+                p.crit_chance = min(0.85, p.crit_chance + 0.08)
+                p.crit_mult = min(3.2, p.crit_mult + 0.18)
             elif cid == "phase_thrusters":
-                p.speed *= 1.10
-                p.dash_cd_max = max(0.45, p.dash_cd_max * 0.86)
+                p.speed = min(620.0, p.speed * 1.08)
+                p.dash_cd_max = max(0.48, p.dash_cd_max * 0.88)
             elif cid == "gravity_core":
-                p.aoe_mul += 0.20
-                p.ability_pwr += 0.14
+                p.aoe_mul = min(2.4, p.aoe_mul + 0.18)
+                p.ability_pwr = min(2.4, p.ability_pwr + 0.12)
             elif cid == "shield_matrix":
                 p.max_hp += 25.0
                 p.hp = min(p.max_hp, p.hp + 25.0)
                 p.shield = max(1, p.shield)
             elif cid == "vampiric_siphon":
                 p.life_steal = min(0.10, p.life_steal + 0.012)
-                p.damage *= 1.06
+                _boost_dmg(0.05)
             elif cid == "chrono_coil":
-                p.ult_charge_mul += 0.18
+                p.ult_charge_mul = min(2.8, p.ult_charge_mul + 0.16)
             elif cid == "echo_matrix":
-                p.damage *= 1.10
-                p.pierce += 1
-            # Wave 1 Passives
+                _boost_dmg(0.07)
+                p.pierce = min(6, p.pierce + 1)
             elif cid == "thermal_core":
-                p.dot_mul += 0.25
-                p.damage *= 1.08
+                p.dot_mul = min(2.8, p.dot_mul + 0.22)
+                _boost_dmg(0.06)
             elif cid == "kinetic_coil":
-                p.knockback_mul += 0.25
-                p.damage *= 1.10
+                p.knockback_mul = min(2.4, p.knockback_mul + 0.22)
+                _boost_dmg(0.07)
             elif cid == "vector_lens":
-                p.extra_bounces += 2
-                p.crit_chance += 0.08
+                p.extra_bounces = min(6, p.extra_bounces + 1)
+                p.crit_chance = min(0.85, p.crit_chance + 0.06)
             elif cid == "singularity_lens":
-                p.boss_dmg_mul += 0.14
-                p.aoe_mul += 0.12
+                p.boss_dmg_mul = min(2.2, p.boss_dmg_mul + 0.12)
+                p.aoe_mul = min(2.4, p.aoe_mul + 0.10)
             elif cid == "targeting_array":
-                p.subweapon_cd_mul = max(0.45, p.subweapon_cd_mul * 0.90)
-                p.crit_chance += 0.06
+                p.subweapon_cd_mul = max(0.50, p.subweapon_cd_mul * 0.91)
+                p.crit_chance = min(0.85, p.crit_chance + 0.05)
             elif cid == "hive_protocol":
-                p.dot_mul += 0.22
-                p.ability_pwr += 0.12
-            # Wave 3 Risk/Reward Pacts
+                p.dot_mul = min(2.8, p.dot_mul + 0.18)
+                p.ability_pwr = min(2.4, p.ability_pwr + 0.10)
             elif cid == "pact_glass_overdrive":
-                p.damage *= 1.38
-                p.max_hp = max(40.0, p.max_hp * 0.85)
+                _boost_dmg(0.24)
+                p.max_hp = max(40.0, p.max_hp * 0.86)
                 p.hp = min(p.hp, p.max_hp)
             elif cid == "pact_blood_forge":
-                p.crit_chance += 0.14
+                p.crit_chance = min(0.85, p.crit_chance + 0.12)
                 p.max_hp = max(40.0, p.max_hp - 12.0)
                 p.hp = min(p.hp, p.max_hp)
         self.pending_draft = None
+        self.save_active_run_checkpoint()
         self.sound.play("ui_click", 0.9)
 
     def apply_team_buff(self, idx: int) -> None:
@@ -3642,35 +3673,67 @@ class GameWorld:
         b = self.pending_team_buff[idx]
         bid = b["id"]
         p = self.player
+        base_d = max(14.0, compute_meta_bonuses(self.save_data)["damage"])
+        dmg_cap = base_d * 3.8
+        cm = self._coop_buff_mul()  # Attenuated in 2P-4P Co-Op so squadron-wide buffs stay balanced!
         if bid == "tb_big_shots":
-            self.team_bullet_size_mul = min(2.4, self.team_bullet_size_mul + 0.35)
-            p.damage *= 1.12
+            self.team_bullet_size_mul = min(2.0, self.team_bullet_size_mul + 0.20 * cm)
+            p.damage = min(dmg_cap, p.damage + base_d * 0.06 * cm)
         elif bid == "tb_hyper_rof":
-            p.fire_rate *= 1.22
+            p.fire_rate = min(13.0, p.fire_rate * (1.0 + 0.10 * cm))
         elif bid == "tb_fast_proj":
-            self.team_bullet_spd_mul = min(2.2, self.team_bullet_spd_mul + 0.35)
-            p.pierce += 1
+            self.team_bullet_spd_mul = min(1.85, self.team_bullet_spd_mul + 0.20 * cm)
+            p.pierce = min(6, p.pierce + 1)
         elif bid == "tb_aegis_wave":
-            p.shield = min(5, p.shield + 2)
-            p.max_hp *= 1.25
-            p.hp = min(p.max_hp, p.hp + p.max_hp * 0.25)
+            p.shield = min(5, p.shield + 1)
+            hp_gain = round(38.0 * cm, 1)
+            p.max_hp = min(1250.0, p.max_hp + hp_gain)
+            p.hp = min(p.max_hp, p.hp + hp_gain)
         elif bid == "tb_crit_surge":
-            p.crit_chance = min(0.95, p.crit_chance + 0.15)
-            p.crit_mult += 0.30
+            p.crit_chance = min(0.85, p.crit_chance + 0.07 * cm)
+            p.crit_mult = min(3.0, p.crit_mult + 0.16 * cm)
         elif bid == "mtb_nova_core":
-            p.damage *= 1.35
-            p.multishot += 1
-            p.hp = p.max_hp
+            p.damage = min(dmg_cap, p.damage + base_d * 0.08 * cm)
+            p.pierce = min(6, p.pierce + 1)
+            p.hp = min(p.max_hp, p.hp + p.max_hp * 0.25 * cm)
         elif bid == "mtb_chrono_flux":
-            p.fire_rate *= 1.35
-            p.dash_cd_max = max(0.38, p.dash_cd_max * 0.70)
-            p.ult_charge_mul += 0.35
+            p.fire_rate = min(13.0, p.fire_rate * (1.0 + 0.10 * cm))
+            p.dash_cd_max = max(0.45, p.dash_cd_max * (1.0 - 0.14 * cm))
+            p.ult_charge_mul = min(2.6, p.ult_charge_mul + 0.15 * cm)
         elif bid == "mtb_immortal":
-            p.max_hp *= 1.40
-            p.hp = p.max_hp
-            p.shield = min(6, p.shield + 3)
-            p.armor = min(0.75, p.armor + 0.15)
+            hp_gain = round(55.0 * cm, 1)
+            p.max_hp = min(1250.0, p.max_hp + hp_gain)
+            p.hp = min(p.max_hp, p.hp + hp_gain)
+            p.shield = min(5, p.shield + 1)
+            p.armor = min(0.62, p.armor + 0.06 * cm)
+        elif bid == "mtb_phantom":
+            p.speed = min(620.0, p.speed * (1.0 + 0.12 * cm))
+            p.dash_cd_max = max(0.42, p.dash_cd_max * (1.0 - 0.16 * cm))
+            p.shield = min(5, p.shield + 1)
+        elif bid == "mtb_precision":
+            p.crit_chance = min(0.85, p.crit_chance + 0.08 * cm)
+            p.crit_mult = min(3.1, p.crit_mult + 0.20 * cm)
+            p.pierce = min(6, p.pierce + 1)
+        elif bid == "mtb_siphon":
+            p.life_steal = min(0.11, p.life_steal + 0.015 * cm)
+            p.room_heal += max(6, int(round(12 * cm)))
+            hp_gain = round(40.0 * cm, 1)
+            p.max_hp = min(1250.0, p.max_hp + hp_gain)
+            p.hp = min(p.max_hp, p.hp + hp_gain)
+        elif bid == "mtb_cataclysm":
+            p.aoe_mul = min(2.4, p.aoe_mul + 0.16 * cm)
+            p.ability_pwr = min(2.3, p.ability_pwr + 0.14 * cm)
+            p.dot_mul = min(2.7, p.dot_mul + 0.14 * cm)
+        elif bid == "mtb_ricochet":
+            p.extra_bounces = min(6, p.extra_bounces + 1)
+            self.team_bullet_spd_mul = min(1.9, self.team_bullet_spd_mul + 0.16 * cm)
+            p.pierce = min(6, p.pierce + 1)
+        elif bid == "mtb_vanguard":
+            p.boss_dmg_mul = min(2.1, p.boss_dmg_mul + 0.12 * cm)
+            p.vent_pwr = min(2.4, p.vent_pwr + 0.15 * cm)
+            p.shield = min(5, p.shield + 1)
         self.pending_team_buff = None
+        self.save_active_run_checkpoint()
         self.sound.play("level_up", 0.92)
         self._show_banner(f"SQUADRON BUFF: {b['name']}", b["col"], 2.2)
 
@@ -3693,13 +3756,16 @@ class GameWorld:
                     return
                 if self.endless_room_active:
                     self.endless_room_active = False
-                    self.aether_earned += int((14 + self.endless_loop * 6) * self.player.gold_mul)
+                    diff_coin = (0.35, 0.55, 0.85, 1.15)[min(3, max(0, self.difficulty_idx))]
+                    mod_coin = 1.0 + len(self.active_modifiers) * 0.12
+                    self.aether_earned += max(3, int((14 + self.endless_loop * 6) * self.player.gold_mul * diff_coin * mod_coin))
                     if self.player.room_heal > 0:
                         rheal = self.player.room_heal * self._diff_spec().get("heal_mul", 0.90)
                         self.player.hp = min(self.player.max_hp, self.player.hp + rheal)
                     self.endless_phase = 1
                     self.endless_wave_delay = 1.2
                     self.pending_draft = self._build_draft_cards()
+                    self.save_active_run_checkpoint()
                     self.sound.play("graze", 0.85)
                     self._show_banner(f"ROOM CLEARED  —  VANGUARD SEMI-BOSS INCOMING", config.UI_MINT, 2.0)
                     return
@@ -3962,7 +4028,211 @@ class GameWorld:
         })
         del hist[30:]
         self._evaluate_achievements(victory)
+        self.save_data.pop("active_run", None)
         config.write_save_data(self.save_data)
+
+    # -----------------------------------------------------------------------
+    # ENDLESS EXTRACTION & CRASH / EXIT AUTO-SAVE CHECKPOINT SYSTEM
+    # -----------------------------------------------------------------------
+    def extract_endless(self) -> None:
+        """Cleanly end an Endless Abyss run and bank all earned rewards & records."""
+        if self.endless_mode and not self.run_over:
+            self._finish_run(victory=True)
+
+    def export_run_state(self) -> dict | None:
+        """Serialize complete active run state for crash/exit recovery (Campaign, Endless, or Hunt)."""
+        if self.attract_mode or self.run_over:
+            return None
+        p = self.player
+        mode = "endless" if self.endless_mode else ("hunt" if self.sovereign_hunt_mode else "campaign")
+        return {
+            "version": 1,
+            "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "mode": mode,
+            "sector_idx": int(self.dungeon.sector_idx),
+            "orbit": int(self.dungeon.orbit),
+            "current_coord": list(self.dungeon.current_coord),
+            "difficulty_idx": int(self.difficulty_idx),
+            "ascension_heat": int(self.ascension_heat),
+            "active_modifiers": sorted(list(self.active_modifiers)),
+            "coop_players": int(self.coop_players),
+            "daily_mode": bool(self.daily_mode),
+            "daily_date": str(self.daily_date),
+            "endless_loop": int(self.endless_loop),
+            "endless_phase": int(self.endless_phase),
+            "endless_boss_idx": int(self.endless_boss_idx),
+            "endless_wave": int(self.endless_wave),
+            "endless_bosses_slain": int(self.endless_bosses_slain),
+            "hunt_stage": int(self.hunt_stage),
+            "run_time": round(float(self.run_time), 2),
+            "score": int(self.score),
+            "kills": int(self.kills),
+            "aether_earned": int(self.aether_earned),
+            "cores_earned": int(self.cores_earned),
+            "shards_earned": int(self.shards_earned),
+            "minibosses_defeated": int(self.minibosses_defeated),
+            "boss_sigs_drafted": int(self.boss_sigs_drafted),
+            "team_bullet_size_mul": round(float(self.team_bullet_size_mul), 3),
+            "team_bullet_spd_mul": round(float(self.team_bullet_spd_mul), 3),
+            "player": {
+                "ship_id": p.ship_id,
+                "hp": round(float(p.hp), 2),
+                "max_hp": round(float(p.max_hp), 2),
+                "shield": int(p.shield),
+                "level": int(p.level),
+                "exp": round(float(p.exp), 2),
+                "exp_next": round(float(p.exp_next), 2),
+                "damage": round(float(p.damage), 3),
+                "fire_rate": round(float(p.fire_rate), 3),
+                "speed": round(float(p.speed), 2),
+                "crit_chance": round(float(p.crit_chance), 4),
+                "crit_mult": round(float(p.crit_mult), 3),
+                "armor": round(float(p.armor), 4),
+                "dash_cd_max": round(float(p.dash_cd_max), 3),
+                "ult_charge": round(float(p.ult_charge), 2),
+                "ult_charge_mul": round(float(p.ult_charge_mul), 3),
+                "ability_pwr": round(float(p.ability_pwr), 3),
+                "aoe_mul": round(float(p.aoe_mul), 3),
+                "dot_mul": round(float(p.dot_mul), 3),
+                "knockback_mul": round(float(p.knockback_mul), 3),
+                "extra_bounces": int(p.extra_bounces),
+                "subweapon_cd_mul": round(float(p.subweapon_cd_mul), 3),
+                "boss_dmg_mul": round(float(p.boss_dmg_mul), 3),
+                "vent_pwr": round(float(p.vent_pwr), 3),
+                "life_steal": round(float(p.life_steal), 4),
+                "room_heal": int(p.room_heal),
+                "magnet_range": round(float(p.magnet_range), 2),
+                "gold_mul": round(float(p.gold_mul), 3),
+                "exp_mul": round(float(p.exp_mul), 3),
+                "pierce": int(p.pierce),
+                "multishot": int(p.multishot),
+                "luck": round(float(p.luck), 3),
+                "combo_bonus": round(float(p.combo_bonus), 3),
+                "hits_taken": int(p.hits_taken),
+                "max_combo": int(p.max_combo),
+                "upgrades": dict(p.upgrades),
+                "evolutions": sorted(list(p.evolutions)),
+                "banished": sorted(list(p.banished_modules)),
+                "hull_mutator": p.hull_mutator,
+                "draft_rerolls": int(p.draft_rerolls),
+                "draft_banishes": int(p.draft_banishes),
+                "exo_active": bool(p.exo_active),
+                "exo_broken": bool(p.exo_broken),
+                "exo_hp": round(float(p.exo_hp), 2),
+                "exo_max_hp": round(float(p.exo_max_hp), 2),
+            },
+        }
+
+    def save_active_run_checkpoint(self) -> None:
+        state = self.export_run_state()
+        if state is not None:
+            self.save_data["active_run"] = state
+            config.write_save_data(self.save_data)
+
+    def clear_active_run_checkpoint(self) -> None:
+        if "active_run" in self.save_data:
+            self.save_data.pop("active_run", None)
+            config.write_save_data(self.save_data)
+
+    def resume_from_checkpoint(self, state: dict, coop_session: object | None = None) -> bool:
+        """Restore a previously auto-saved Campaign, Endless, or Sovereign Hunt adventure."""
+        if not isinstance(state, dict) or "player" not in state:
+            return False
+        mode = state.get("mode", "campaign")
+        mods = set(state.get("active_modifiers", []))
+        diff_i = int(state.get("difficulty_idx", 0))
+        heat = int(state.get("ascension_heat", 0))
+        coop_n = max(1, min(4, int(state.get("coop_players", 1))))
+
+        if mode == "endless":
+            self.start_endless(ascension_heat=heat, modifiers=mods, coop_players=coop_n, difficulty_idx=diff_i, coop_session=coop_session)
+            self.endless_loop = max(1, int(state.get("endless_loop", 1)))
+            self.endless_phase = max(0, min(2, int(state.get("endless_phase", 0))))
+            self.endless_boss_idx = max(0, min(4, int(state.get("endless_boss_idx", 0))))
+            self.endless_wave = max(0, int(state.get("endless_wave", 0)))
+            self.endless_bosses_slain = max(0, int(state.get("endless_bosses_slain", 0)))
+            self.endless_room_active = False
+            self.endless_room_waves = []
+            self.endless_wave_delay = 0.6
+        elif mode == "hunt":
+            self.start_sovereign_hunt(modifiers=mods, coop_players=coop_n, difficulty_idx=diff_i, coop_session=coop_session)
+            self.hunt_stage = max(0, min(9, int(state.get("hunt_stage", 0))))
+            self.endless_wave_delay = 0.6
+        else:
+            sec_i = max(0, min(len(SECTORS) - 1, int(state.get("sector_idx", 0))))
+            self.start_run(sec_i, ascension_heat=heat, difficulty_idx=diff_i, modifiers=mods, coop_players=coop_n, coop_session=coop_session)
+            self.daily_mode = bool(state.get("daily_mode", False))
+            self.daily_date = str(state.get("daily_date", ""))
+            tgt_orbit = max(1, min(5, int(state.get("orbit", 1))))
+            if tgt_orbit != self.dungeon.orbit:
+                self.dungeon = SpaceDungeon(sec_i, orbit=tgt_orbit)
+            self.enemies.clear()
+            self.boss = None
+            self.extra_bosses.clear()
+            self.player.x, self.player.y = 0.0, 0.0
+
+        # Restore run counters & banked loot
+        self.run_time = float(state.get("run_time", 0.0))
+        self.score = int(state.get("score", 0))
+        self.kills = int(state.get("kills", 0))
+        self.aether_earned = int(state.get("aether_earned", 0))
+        self.cores_earned = int(state.get("cores_earned", 0))
+        self.shards_earned = int(state.get("shards_earned", 0))
+        self.minibosses_defeated = int(state.get("minibosses_defeated", 0))
+        self.boss_sigs_drafted = int(state.get("boss_sigs_drafted", 0))
+        self.team_bullet_size_mul = float(state.get("team_bullet_size_mul", 1.0))
+        self.team_bullet_spd_mul = float(state.get("team_bullet_spd_mul", 1.0))
+
+        # Restore full player stats & build
+        ps = state["player"]
+        p = self.player
+        p.ship_id = str(ps.get("ship_id", p.ship_id))
+        p.max_hp = max(40.0, float(ps.get("max_hp", p.max_hp)))
+        p.hp = max(1.0, min(p.max_hp, float(ps.get("hp", p.max_hp))))
+        p.shield = int(ps.get("shield", p.shield))
+        p.level = max(1, int(ps.get("level", p.level)))
+        p.exp = float(ps.get("exp", 0.0))
+        p.exp_next = max(30.0, float(ps.get("exp_next", p.exp_next)))
+        p.damage = max(8.0, float(ps.get("damage", p.damage)))
+        p.fire_rate = max(1.5, float(ps.get("fire_rate", p.fire_rate)))
+        p.speed = max(180.0, float(ps.get("speed", p.speed)))
+        p.crit_chance = float(ps.get("crit_chance", p.crit_chance))
+        p.crit_mult = float(ps.get("crit_mult", p.crit_mult))
+        p.armor = float(ps.get("armor", p.armor))
+        p.dash_cd_max = float(ps.get("dash_cd_max", p.dash_cd_max))
+        p.ult_charge = float(ps.get("ult_charge", 0.0))
+        p.ult_charge_mul = float(ps.get("ult_charge_mul", p.ult_charge_mul))
+        p.ability_pwr = float(ps.get("ability_pwr", p.ability_pwr))
+        p.aoe_mul = float(ps.get("aoe_mul", p.aoe_mul))
+        p.dot_mul = float(ps.get("dot_mul", p.dot_mul))
+        p.knockback_mul = float(ps.get("knockback_mul", p.knockback_mul))
+        p.extra_bounces = int(ps.get("extra_bounces", p.extra_bounces))
+        p.subweapon_cd_mul = float(ps.get("subweapon_cd_mul", p.subweapon_cd_mul))
+        p.boss_dmg_mul = float(ps.get("boss_dmg_mul", p.boss_dmg_mul))
+        p.vent_pwr = float(ps.get("vent_pwr", p.vent_pwr))
+        p.life_steal = float(ps.get("life_steal", p.life_steal))
+        p.room_heal = int(ps.get("room_heal", p.room_heal))
+        p.magnet_range = float(ps.get("magnet_range", p.magnet_range))
+        p.gold_mul = float(ps.get("gold_mul", p.gold_mul))
+        p.exp_mul = float(ps.get("exp_mul", p.exp_mul))
+        p.pierce = int(ps.get("pierce", p.pierce))
+        p.multishot = int(ps.get("multishot", p.multishot))
+        p.luck = float(ps.get("luck", p.luck))
+        p.combo_bonus = float(ps.get("combo_bonus", p.combo_bonus))
+        p.hits_taken = int(ps.get("hits_taken", 0))
+        p.max_combo = int(ps.get("max_combo", 0))
+        p.upgrades = {str(k): int(v) for k, v in ps.get("upgrades", {}).items()}
+        p.evolutions = set(ps.get("evolutions", []))
+        p.banished_modules = set(ps.get("banished", []))
+        p.hull_mutator = ps.get("hull_mutator", None)
+        p.draft_rerolls = int(ps.get("draft_rerolls", 2))
+        p.draft_banishes = int(ps.get("draft_banishes", 2))
+        p.exo_active = bool(ps.get("exo_active", False))
+        p.exo_broken = bool(ps.get("exo_broken", False))
+        p.exo_hp = float(ps.get("exo_hp", 0.0))
+        p.exo_max_hp = float(ps.get("exo_max_hp", 0.0))
+        self._show_banner("ADVENTURE RESUMED!", config.UI_MINT, 2.4)
+        return True
 
     def _evaluate_achievements(self, victory: bool) -> None:
         unlocked = set(self.save_data.setdefault("achievements", []))

@@ -111,6 +111,7 @@ class StarlockAbyssApp:
         self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT | PVP_DRAFT | PVP
         self.active_modal: str | None = None
         self.settings_open: bool = False
+        self.resume_prompt_open: bool = bool(self.save_data.get("active_run"))
         self.active_slider: str | None = None
         self.drag_moved: bool = False
         self.coop = LocalCoopSession()
@@ -148,9 +149,33 @@ class StarlockAbyssApp:
         if action == "quit":
             self.running = False
         elif action == "open_settings":
+            if self.state == "COMBAT" and not self.world.run_over:
+                self.world.save_active_run_checkpoint()
             self.settings_open = True
         elif action == "close_settings":
             self.settings_open = False
+        elif action == "extract_endless":
+            if self.state == "COMBAT" and self.world.endless_mode and not self.world.run_over:
+                self.world.extract_endless()
+                self.settings_open = False
+                self.sound.play("level_up", 0.95)
+        elif action == "resume_adventure":
+            saved = self.save_data.get("active_run")
+            if isinstance(saved, dict) and self.world.resume_from_checkpoint(saved, coop_session=self.coop):
+                self.state = "COMBAT"
+                self.resume_prompt_open = False
+                self.active_modal = None
+                self.settings_open = False
+                mode = saved.get("mode", "campaign")
+                lbl = "ENDLESS ABYSS" if mode == "endless" else ("SOVEREIGN HUNT" if mode == "hunt" else "CAMPAIGN")
+                col = config.UI_CRIMSON if mode == "endless" else (config.UI_GOLD if mode == "hunt" else config.UI_CYAN)
+                self.hud.start_warp_drop_cinematic(f"{lbl}  //  RESUMED", "CHECKPOINT RESTORED", col, self.save_data, squad_count=self.world.coop_players)
+                self.sound.play("warp_drop", 0.92)
+            else:
+                self.resume_prompt_open = False
+        elif action == "discard_adventure":
+            self.world.clear_active_run_checkpoint()
+            self.resume_prompt_open = False
         elif action == "toggle_bloom":
             s = self.save_data.setdefault("settings", {})
             cur = float(s.get("bloom_strength", 0.85))
@@ -167,6 +192,8 @@ class StarlockAbyssApp:
         elif action == "toggle_fullscreen":
             self._toggle_fullscreen()
         elif action == "enter_hub" or action == "return_hub":
+            if self.state == "COMBAT" and not self.world.run_over:
+                self.world.save_active_run_checkpoint()
             self.state = "HUB"
             self.active_modal = None
             self.settings_open = False
@@ -187,6 +214,8 @@ class StarlockAbyssApp:
             self.renderer.particles.clear()
             self.sound.set_bgm("hub")
         elif action == "to_title":
+            if self.state == "COMBAT" and not self.world.run_over:
+                self.world.save_active_run_checkpoint()
             self.state = "TITLE"
             self.active_modal = None
             self.settings_open = False
@@ -488,11 +517,11 @@ class StarlockAbyssApp:
             parts = self.save_data["owned_ships"][sid]["parts"]
             lv = parts.get(pid, 1)
             cost = part_upgrade_cost(pid, lv)
-            if lv < 5 and self.save_data.get("aetherium", 0) >= cost:
+            if lv < 10 and self.save_data.get("aetherium", 0) >= cost:
                 self.save_data["aetherium"] -= cost
                 parts[pid] = lv + 1
                 self.hub.sync_player_from_save()
-                self.hud.start_refit_anim("part", config.UI_GOLD, f"{pid.upper()} LV {lv + 1}!")
+                self.hud.start_refit_anim("part", config.UI_GOLD, f"{pid.upper()} LV {lv + 1}/10!")
                 self.sound.play("part_weld", 0.92)
                 self.sound.play("level_up", 0.65)
                 config.write_save_data(self.save_data)
@@ -885,6 +914,8 @@ class StarlockAbyssApp:
 
         if self.settings_open:
             self.hud.draw_settings(self.save_data, in_combat=(self.state in ("COMBAT", "PVP")), fullscreen=self.fullscreen, mouse_pos=mouse_pos, world=self.world if self.state == "COMBAT" else None)
+        elif self.resume_prompt_open and self.state in ("TITLE", "HUB") and self.save_data.get("active_run"):
+            self.hud.draw_resume_prompt(self.save_data, mouse_pos)
 
         self.hud.draw_warp_drop_cinematic()
         if self.hud.check_hover_changed(mouse_pos[0], mouse_pos[1]):
@@ -900,6 +931,8 @@ class StarlockAbyssApp:
                 dt = min(0.05, self.clock.tick(config.TARGET_FPS) / 1000.0)
                 self.step_frame(dt)
         finally:
+            if self.state == "COMBAT" and not self.world.run_over:
+                self.world.save_active_run_checkpoint()
             self.coop.stop()
             self.pvp_net.stop()
             config.write_save_data(self.save_data)

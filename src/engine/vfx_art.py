@@ -280,31 +280,37 @@ def draw_player_ship(
         hull_col = paint["hull_hdr"]
         trim_col = paint["trim_hdr"]
         core_col = paint["core_hdr"]
+
+    # Tone down harsh HDR white-out bloom so each spacecraft's unique colors stay crisp & eye-friendly
+    def _soft_hdr(c: tuple[float, float, float], cap: float = 1.48) -> tuple[float, float, float]:
+        return (min(cap, c[0] * 0.64), min(cap, c[1] * 0.64), min(cap, c[2] * 0.64))
+
+    trim_col = _soft_hdr(trim_col, 1.52)
+    core_col = _soft_hdr(core_col, 1.42)
+
     base_alpha = 0.50 if (invuln and int(time_sec * 20) % 2 == 0) else 1.0
     alpha = base_alpha * max(0.05, min(1.0, ghost_alpha))
     is_wire = (skin_id == "wireframe")
     if not is_wire:
-        if not has_custom_paint:
-            # Default Solid White filled hull so player pops crisply from dark neon enemies
-            hull_col = (0.92, 0.95, 1.00)
-        else:
-            hull_col = (min(0.95, 0.42 + hull_col[0] * 1.9), min(0.95, 0.42 + hull_col[1] * 1.9), min(0.98, 0.46 + hull_col[2] * 1.9))
+        # Distinct eye-friendly colored metallic hull per ship (never blinding solid white!)
+        hull_col = (
+            min(0.58, 0.14 + hull_col[0] * 1.45 + trim_col[0] * 0.12),
+            min(0.58, 0.14 + hull_col[1] * 1.45 + trim_col[1] * 0.12),
+            min(0.62, 0.16 + hull_col[2] * 1.45 + trim_col[2] * 0.12),
+        )
     fill_alpha = 0.14 * alpha if is_wire else alpha
 
-    # PLAYER VS ENEMY VISUAL DISTINCTION: Unmistakable P1-P4 Glow Aura + Rotating Corner Brackets + Aim Chevron
-    slot_col = PLAYER_SLOT_COLORS[player_slot % len(PLAYER_SLOT_COLORS)]
+    # PLAYER VS ENEMY VISUAL DISTINCTION: Crisp P1-P4 Aura + Rotating Corner Brackets + Aim Chevron
+    slot_col = _soft_hdr(PLAYER_SLOT_COLORS[player_slot % len(PLAYER_SLOT_COLORS)], 1.38)
     ring_r = 30.0 * scale
     pulse_a = 0.72 + 0.28 * math.sin(time_sec * 5.2 + player_slot)
-    # Soft outer locator aura + crisp tactical border ring
-    r.glow.add_ring(x, y, ring_r + 7.0 * scale, 3.4 * scale, slot_col, 0.24 * pulse_a * alpha, 28)
-    r.glow.add_ring(x, y, ring_r, 2.4 * scale, slot_col, 0.68 * alpha, 24)
-    # 4 rotating tactical corner brackets around the ship so players stand out in bullet-hell chaos
+    r.glow.add_ring(x, y, ring_r + 6.0 * scale, 2.6 * scale, slot_col, 0.18 * pulse_a * alpha, 28)
+    r.glow.add_ring(x, y, ring_r, 1.9 * scale, slot_col, 0.58 * alpha, 24)
     for bk in range(4):
         ba = time_sec * 0.85 + bk * (math.pi * 0.5)
-        r.glow.add_ring(x, y, ring_r + 5.5 * scale, 2.4 * scale, slot_col, 0.84 * alpha, 8, ba - 0.24, ba + 0.24)
-    # Forward directional aim chevron
+        r.glow.add_ring(x, y, ring_r + 5.0 * scale, 2.0 * scale, slot_col, 0.74 * alpha, 8, ba - 0.24, ba + 0.24)
     chev = _xf([(41.0, 0.0), (33.5, 5.8), (35.8, 0.0), (33.5, -5.8)], x, y, angle, scale)
-    r.glow.add_poly_fill(chev, slot_col, 0.94 * alpha)
+    r.glow.add_poly_fill(chev, slot_col, 0.86 * alpha)
 
     # Flowing plasma ribbon trail with white-hot core
     if trail_pts and len(trail_pts) >= 2:
