@@ -24,6 +24,7 @@ from src.engine.vfx_art import (
     draw_eclipse_singularity,
     draw_enemy,
     draw_enemy_projectile,
+    draw_exo_rig_frame,
     draw_pickup,
     draw_player_ship,
     draw_room_pedestal,
@@ -40,6 +41,7 @@ from src.game.data import (
     ENDLESS_SECTOR,
     ENEMY_TYPES,
     EVOLUTIONS,
+    EXO_RIG_SKILL_CHIPS,
     HULL_MUTATORS,
     MAJOR_TEAM_BUFFS,
     RUN_MODIFIERS,
@@ -48,7 +50,9 @@ from src.game.data import (
     SHIPS,
     TEAM_BUFFS,
     UPGRADES,
+    compute_exo_rig_stats,
     compute_meta_bonuses,
+    roll_exo_rig_boss_drops,
 )
 from src.game.dungeon import OPPOSITE, SpaceDungeon
 from src.game.entities import (
@@ -316,6 +320,7 @@ class GameWorld:
         self.active_counter_tag = ""
         self.newly_unlocked_achievements = []
         self.shards_earned = 0
+        self.exo_drops_earned: list[dict] = []
         self.team_bullet_size_mul = 1.0
         self.team_bullet_spd_mul = 1.0
         self.role_tick_timer = 0.0
@@ -548,6 +553,29 @@ class GameWorld:
             combo_bonus=bon["combo_bonus"],
             vent_pwr=bon["vent_pwr"],
         )
+        # Attach Auto-Repaired Hollow Sovereign Exo-Rig (keeps player.radius 100% unchanged!)
+        exo = compute_exo_rig_stats(self.save_data)
+        if exo["active"]:
+            p = self.player
+            p.exo_active = True
+            p.exo_broken = False
+            p.exo_max_hp = exo["max_hp"]
+            p.exo_hp = exo["max_hp"]
+            p.exo_dmg_bonus = exo["dmg_bonus"]
+            p.exo_fr_bonus = exo["fr_bonus"]
+            p.exo_spd_bonus = exo["spd_bonus"]
+            p.exo_armor_bonus = exo["armor_bonus"]
+            p.exo_frame_id = exo["frame_id"]
+            p.exo_wing_id = exo["wing_id"]
+            p.exo_thruster_id = exo["thruster_id"]
+            p.exo_skill_chip = exo["skill_chip"]
+            chip_def = EXO_RIG_SKILL_CHIPS.get(p.exo_skill_chip or "")
+            p.exo_skill_cd_max = float(chip_def["cd"]) if chip_def else 9.0
+            p.exo_skill_cd = 2.0
+            p.damage += p.exo_dmg_bonus
+            p.fire_rate += p.exo_fr_bonus
+            p.speed += p.exo_spd_bonus
+            p.armor = min(0.70, p.armor + p.exo_armor_bonus)
 
     def _show_banner(self, text: str, col: tuple[int, int, int], dur: float = 2.0) -> None:
         self.banner_text = text
@@ -887,6 +915,12 @@ class GameWorld:
                 if self.player.shield < cap:
                     self.player.shield += 1
                     self.texts.append(FloatingText(self.player.x, self.player.y + 28, "AEGIS BARRIER", config.UI_MINT, 0.65, 0.65))
+            # Active Hollow Exo-Rig Sovereign Boss Skill Chip (auto-triggers while intact!)
+            if self.player.exo_active and not self.player.exo_broken and self.player.exo_skill_chip:
+                self.player.exo_skill_cd -= dt
+                if self.player.exo_skill_cd <= 0.0 and (self.enemies or self._all_bosses()):
+                    self.player.exo_skill_cd = self.player.exo_skill_cd_max
+                    self._trigger_exo_skill_chip()
             # Standing-Still Siege Lock ONLY when opt-in modifier 'mod_siege_laser' is active!
             if "mod_siege_laser" in self.active_modifiers and (self.enemies or self._all_bosses()) and math.hypot(move_x, move_y) < 0.12:
                 self.stationary_timer += dt
@@ -3007,11 +3041,15 @@ class GameWorld:
                     self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS)))
                     self._show_banner(f"VANGUARD SLAIN  +{shard_gain} SHARDS  —  SOVEREIGNS INCOMING", config.UI_ORANGE, 2.5)
                     return
-                # Final Boss(es) defeated -> Major Team Buff + next Sector (or Loop N+1 with power intact!)
+                # Final Boss(es) defeated -> Major Team Buff + Exo-Rig Boss Drops (only if Planet 10 cleared!)
                 self.endless_bosses_slain += 1
                 shard_gain = max(2, int(round((3 + self.endless_loop * 2) * smul)))
                 self.shards_earned += shard_gain
                 self.cores_earned += 1
+                edrops = roll_exo_rig_boss_drops(self.save_data, h.boss_id, self.difficulty_idx, mode="endless")
+                if edrops:
+                    self.exo_drops_earned.extend(edrops)
+                    self.texts.append(FloatingText(h.x, h.y + 42, f"EXO DROP x{len(edrops)}!", config.UI_GOLD, 1.15, 1.15))
                 self.aether_earned += int((95 + self.endless_loop * 40) * self.player.gold_mul)
                 self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.22 * hmul)
                 self.endless_phase = 0
@@ -3087,6 +3125,45 @@ class GameWorld:
         if random.random() < diff.get("med_drop", 0.032) and p.hp < p.max_hp * 0.72:
             self.pickups.append(Pickup(h.x, h.y, 0.0, 0.0, "med", diff.get("med_val", 16.0)))
 
+    def _trigger_exo_skill_chip(self) -> None:
+        """Fire the equipped Sovereign Boss Skill Chip while the Hollow Exo-Rig is intact."""
+        p = self.player
+        chip_id = p.exo_skill_chip
+        chip = EXO_RIG_SKILL_CHIPS.get(chip_id or "")
+        if not chip:
+            return
+        col = chip["hdr"]
+        dmg = max(18.0, p.damage * 1.45 * p.ability_pwr)
+        self.texts.append(FloatingText(p.x, p.y + 38, f"EXO: {chip['code']}!", chip["col"], 0.85, 0.85))
+        self.sound.play("level_up", 0.55)
+        if chip_id == "chip_helios":
+            for i in range(12):
+                a = p.angle + i * (math.tau / 12.0)
+                self.bullets.append(Bullet(p.x, p.y, math.cos(a) * 620.0, math.sin(a) * 620.0, 7.0, dmg, True, col, 1.3, pierce=2))
+        elif chip_id == "chip_leviathan":
+            for i in range(8):
+                a = p.angle + (i - 3.5) * 0.24
+                self.bullets.append(Bullet(p.x, p.y, math.cos(a) * 540.0, math.sin(a) * 540.0, 6.5, dmg * 1.05, True, col, 1.7, kind="missile", pierce=1))
+        elif chip_id == "chip_kronos":
+            target = self._nearest_hostile(p.x, p.y)
+            ang = math.atan2(target.y - p.y, target.x - p.x) if target else p.angle
+            for off in (-0.06, 0.06):
+                a = ang + off
+                self.bullets.append(Bullet(p.x, p.y, math.cos(a) * 1120.0, math.sin(a) * 1120.0, 8.0, dmg * 2.2, True, col, 0.9, kind="rail", pierce=5))
+        elif chip_id == "chip_seraph":
+            for bl in self.bullets:
+                if not bl.friendly and math.hypot(bl.x - p.x, bl.y - p.y) <= 270.0:
+                    bl.alive = False
+            self.cam.add_shockwave(p.x, p.y, 0.05, 1.5)
+            for h in self._all_hostiles():
+                if math.hypot(h.x - p.x, h.y - p.y) <= 270.0:
+                    self._damage_hostile(h, dmg * 1.4, crit=False, source="lightning_aoe")
+        else:
+            target = self._nearest_hostile(p.x, p.y)
+            sx = target.x if target else p.x + math.cos(p.angle) * 200.0
+            sy = target.y if target else p.y + math.sin(p.angle) * 200.0
+            self.singularities.append(Singularity(sx, sy, 185.0, 3.2, dmg * 1.15))
+
     def _damage_player(self, raw_dmg: float) -> None:
         p = self.player
         if p.invuln > 0.0 or self.attract_mode:
@@ -3107,6 +3184,30 @@ class GameWorld:
         loop_dmg = (1.0 + (self.endless_loop - 1) * 0.35) if self.endless_mode else 1.0
         dmg_scale = (1.0 + self.dungeon.sector_idx * 0.15 + (self.dungeon.orbit - 1) * 0.09 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg * loop_dmg
         dmg = max(max(8.0, raw_dmg * 0.35), raw_dmg * dmg_scale * (1.0 - p.armor))
+
+        # HOLLOW SOVEREIGN EXO-RIG: Absorbs damage first; temporarily breaks at 0 HP and auto-repairs at Base!
+        if p.exo_active and not p.exo_broken and p.exo_hp > 0.0:
+            p.exo_hp = max(0.0, p.exo_hp - dmg)
+            p.invuln = 0.55
+            self.cam.add_shake(7.5)
+            self.sound.play("player_hit", 0.75)
+            if p.exo_hp <= 0.0:
+                p.exo_broken = True
+                p.invuln = 0.90
+                p.damage = max(6.0, p.damage - p.exo_dmg_bonus)
+                p.fire_rate = max(1.0, p.fire_rate - p.exo_fr_bonus)
+                p.speed = max(180.0, p.speed - p.exo_spd_bonus)
+                p.armor = max(0.0, p.armor - p.exo_armor_bonus)
+                self.cam.add_shake(15.0)
+                self.cam.add_shockwave(p.x, p.y, 0.08, 1.9)
+                self.r.particles.burst(p.x, p.y, (0.45, 2.55, 2.95), count=46, speed_min=90, speed_max=420, size=11.0, life=0.65, shape=3.0, ring=True)
+                self.sound.play("kill_heavy", 0.85)
+                self.texts.append(FloatingText(p.x, p.y + 34, "EXO-RIG SHATTERED!", config.UI_ORANGE, 1.15, 1.15))
+                self._show_banner("EXO-RIG DESTROYED — AUTO-REPAIRS AT BASE", config.UI_ORANGE, 2.4)
+            else:
+                self.texts.append(FloatingText(p.x, p.y + 24, f"EXO -{int(dmg)}", config.UI_CYAN, 0.65, 0.65))
+            return
+
         p.hp = max(0.0, p.hp - dmg)
         p.invuln = 0.55
         if p.life_steal > 0.0 and (any(e.kind == "siphon" or e.mutation == "leech_bane" for e in self.enemies) or self.boss is not None):
@@ -3660,6 +3761,9 @@ class GameWorld:
                     self.save_data["hunt_best_time"] = round(self.run_time, 1)
                 self.shards_earned += max(4, int(round(10 * self._shard_multiplier())))
                 self.cores_earned += 2
+                edrops = roll_exo_rig_boss_drops(self.save_data, "boss_archivist", self.difficulty_idx, mode="hunt")
+                if edrops:
+                    self.exo_drops_earned.extend(edrops)
         elif victory:
             rank_mul = 1.35 if self.run_rank == "S" else (1.15 if self.run_rank == "A" else 1.0)
             heat_mul = 1.0 + self.ascension_heat * 0.20
@@ -3667,6 +3771,7 @@ class GameWorld:
             self.aether_earned += int(self.sector["reward_gold"] * 0.45 * rank_mul * heat_mul * diff["rew_mul"])
             self.cores_earned += self.sector["reward_cores"] + (1 if self.ascension_heat >= 3 else 0)
             cleared = self.save_data.setdefault("cleared_sectors", [])
+            was_p10_cleared_before = 9 in cleared
             if self.sector["id"] not in cleared:
                 cleared.append(self.sector["id"])
             unlocked = self.save_data.setdefault("unlocked_sectors", [0])
@@ -3678,6 +3783,11 @@ class GameWorld:
             bosses = self.save_data.setdefault("codex", {}).setdefault("bosses_defeated", [])
             if self.sector["boss_id"] not in bosses:
                 bosses.append(self.sector["boss_id"])
+            # Roll Exo-Rig Boss Drops ONLY if Planet 10 was already cleared!
+            if was_p10_cleared_before:
+                edrops = roll_exo_rig_boss_drops(self.save_data, self.sector["boss_id"], self.difficulty_idx, mode="campaign")
+                if edrops:
+                    self.exo_drops_earned.extend(edrops)
 
         if self.daily_mode and self.daily_date:
             db = self.save_data.setdefault("daily_best", {})
@@ -3923,12 +4033,21 @@ class GameWorld:
                 rainbow_phase=b.rainbow_phase,
             )
 
-        # 8. Player Ship (with Under-Hull Tactical Ring & Ghost Phase support)
+        # 8. Player Ship (+ Attachable Hollow Sovereign Exo-Rig Frame if intact)
         draw_player_ship(
             r, p.x, p.y, p.angle, p.ship_id, p.parts, t,
             trail_pts=p.trail, shield_alpha=(0.85 if p.shield > 0 else 0.0), invuln=(p.invuln > 0.0),
             paint_id=p.paint_id, skin_id=p.skin_id, player_slot=0, ghost_alpha=self.ghost_alpha,
         )
+        if p.exo_active and not p.exo_broken and p.exo_hp > 0.0:
+            draw_exo_rig_frame(
+                r, p.x, p.y, p.angle, t,
+                integrity_ratio=p.exo_hp / max(1.0, p.exo_max_hp),
+                frame_id=p.exo_frame_id,
+                wing_id=p.exo_wing_id,
+                scale=1.0,
+                ghost_alpha=self.ghost_alpha,
+            )
 
         # 9. Bullets (distinct ally streams + Wave 1/5 HDR weapons vs unmistakable enemy projectiles)
         for b in self.bullets:

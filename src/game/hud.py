@@ -16,6 +16,11 @@ from src.game.data import (
     DUAL_FUSIONS,
     ENEMY_TYPES,
     EVOLUTIONS,
+    EXO_RIG_BLUEPRINT,
+    EXO_RIG_FRAMES,
+    EXO_RIG_SKILL_CHIPS,
+    EXO_RIG_THRUSTERS,
+    EXO_RIG_WINGS,
     GACHA_BANNERS,
     GACHA_PITY_SR,
     GACHA_PITY_SSR,
@@ -39,8 +44,11 @@ from src.game.data import (
     TEAM_BUFFS,
     UPGRADES,
     WINGMATE_ROLE_BONUSES,
+    compute_exo_rig_stats,
     compute_meta_bonuses,
     get_active_banner_rotation,
+    is_exo_rig_blueprint_complete,
+    is_exo_rig_unlocked,
     part_upgrade_cost,
 )
 from src.game.hub import HUB_ROOMS, HUB_STATIONS, AnchorageHub
@@ -1043,6 +1051,8 @@ class HUD:
             self._draw_pvp_modal(pvp_cfg, pvp_net, pvp_ban_brush, editing_pvp_ip, save_data, mouse_pos)
         elif modal_id == "profile":
             self._draw_profile_modal(save_data, editing_callsign, mouse_pos)
+        elif modal_id == "exo_rig":
+            self._draw_exo_rig_modal(save_data, mouse_pos)
 
     def _draw_gacha_animation(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
         """Genshin-Style Shooting Star Meteor -> Astrolabe Convergence -> Staggered 1x/10x Reveal!"""
@@ -2353,9 +2363,32 @@ class HUD:
             m_lbl = p.hull_mutator.replace("_", " ").upper()
             self.surface.blit(self.f_small.render(f"HULL: {m_lbl}", True, config.UI_VIOLET), (tl.x + 14, tl.y + 112))
 
+        # Hollow Sovereign Exo-Rig Integrity Bar (or Shattered status) below Vitals Card
+        next_y = tl.bottom + 8
+        if getattr(p, "exo_active", False):
+            eb = pygame.Rect(16, next_y, 286, 40)
+            if p.exo_broken or p.exo_hp <= 0.0:
+                self._panel(eb, border_col=config.UI_ORANGE, fill=(22, 12, 14, 218), radius=8)
+                self.surface.blit(self.f_bold.render("EXO-RIG SHATTERED", True, config.UI_ORANGE), (eb.x + 12, eb.y + 6))
+                self.surface.blit(self.f_small.render("AUTO-REPAIRS AT ANCHORAGE BASE", True, config.UI_MUTED), (eb.x + 12, eb.y + 22))
+            else:
+                eratio = p.exo_hp / max(1.0, p.exo_max_hp)
+                ecol = config.UI_CRIMSON if eratio < 0.35 else config.UI_CYAN
+                self._panel(eb, border_col=ecol, fill=(10, 16, 28, 218), radius=8)
+                self.surface.blit(self.f_small.render("EXO-RIG", True, ecol), (eb.x + 12, eb.y + 6))
+                icons.draw_stat_bar(self.surface, eb.x + 74, eb.y + 8, 128, 10, eratio, ecol)
+                self.surface.blit(self.f_small.render(f"{int(p.exo_hp)}/{int(p.exo_max_hp)}", True, config.UI_TEXT), (eb.x + 210, eb.y + 6))
+                chip_def = EXO_RIG_SKILL_CHIPS.get(p.exo_skill_chip or "")
+                if chip_def:
+                    c_txt = f"CHIP {chip_def['code']}: {'RDY' if p.exo_skill_cd <= 0.5 else f'{p.exo_skill_cd:.1f}s'}"
+                    self.surface.blit(self.f_small.render(c_txt, True, chip_def["col"]), (eb.x + 12, eb.y + 22))
+                else:
+                    self.surface.blit(self.f_small.render("HITBOX LOCKED TO BASE SHIP", True, config.UI_MUTED), (eb.x + 12, eb.y + 22))
+            next_y = eb.bottom + 8
+
         # Live Combo Multiplier Badge below Vitals Card!
         if p.combo_count > 0:
-            cb = pygame.Rect(16, tl.bottom + 8, 178, 42)
+            cb = pygame.Rect(16, next_y, 178, 42)
             ccol = config.UI_GOLD if p.combo_mult >= 4.0 else (config.UI_ORANGE if p.combo_mult >= 2.0 else config.UI_CYAN)
             self._panel(cb, border_col=ccol, fill=(12, 16, 28, 215), radius=8)
             self.surface.blit(self.f_h2.render(f"x{p.combo_mult:.1f}", True, ccol), (cb.x + 12, cb.y + 4))
@@ -2962,6 +2995,11 @@ class HUD:
                 ks = self.f_bold.render(f"{entry['kills']}K  |  {entry['score']:,}", True, config.UI_TEXT)
                 self.surface.blit(ks, (rr.right - ks.get_width() - 12, rr.y + 17))
 
+        exo_drops = getattr(world, "exo_drops_earned", [])
+        if exo_drops:
+            drop_str = "EXO-RIG DROPS:  " + ", ".join(f"{d['name']} x{d['qty']}" for d in exo_drops[:4])
+            dt_surf = self.f_small.render(drop_str, True, config.UI_CYAN)
+            self.surface.blit(dt_surf, dt_surf.get_rect(center=(rect.centerx, rect.bottom - 124)))
         if world.newly_unlocked_achievements:
             ach_txt = "ACHIEVEMENTS UNLOCKED:  " + ", ".join(world.newly_unlocked_achievements[:3])
             at = self.f_small.render(ach_txt, True, config.UI_GOLD)
@@ -3247,3 +3285,236 @@ class HUD:
 
             self._button(pygame.Rect(ov.x + 24, ov.bottom - 52, 240, 40), "REMATCH", "pvp_rematch", None, config.UI_CYAN, mouse_pos)
             self._button(pygame.Rect(ov.right - 264, ov.bottom - 52, 240, 40), "ANCHORAGE", "return_hub", None, config.UI_GOLD, mouse_pos)
+
+    # -----------------------------------------------------------------------
+    # 10. HOLLOW SOVEREIGN EXO-RIG DRY DOCK (LDoE 10-PART BLUEPRINT & LOADOUT)
+    # -----------------------------------------------------------------------
+    def _draw_exo_part_icon(self, pid: str, cx: int, cy: int, col: tuple[int, int, int]) -> None:
+        if pid == "alloy_bolts":
+            pts = [(cx + int(math.cos(i * math.tau / 6) * 11), cy + int(math.sin(i * math.tau / 6) * 11)) for i in range(6)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), 4, 2)
+        elif pid == "gyro_bearings":
+            pygame.draw.circle(self.surface, col, (cx, cy), 13, 2)
+            pygame.draw.circle(self.surface, col, (cx, cy), 6, 2)
+            for k in range(6):
+                a = k * (math.tau / 6)
+                pygame.draw.circle(self.surface, col, (cx + int(math.cos(a) * 9.5), cy + int(math.sin(a) * 9.5)), 2)
+        elif pid == "reactor_pistons":
+            pygame.draw.rect(self.surface, col, (cx - 10, cy - 12, 20, 14), 2, border_radius=3)
+            pygame.draw.line(self.surface, col, (cx - 10, cy - 5), (cx + 10, cy - 5), 2)
+            pygame.draw.rect(self.surface, col, (cx - 4, cy + 2, 8, 11), 2)
+        elif pid == "aether_wiring":
+            pygame.draw.ellipse(self.surface, col, (cx - 14, cy - 9, 28, 18), 2)
+            pygame.draw.ellipse(self.surface, config.UI_GOLD, (cx - 10, cy - 6, 20, 12), 2)
+        elif pid == "vector_thrusters":
+            pygame.draw.polygon(self.surface, col, [(cx - 12, cy - 8), (cx + 12, cy - 12), (cx + 12, cy + 12), (cx - 12, cy + 8)], 2)
+            pygame.draw.line(self.surface, config.UI_GOLD, (cx - 4, cy - 6), (cx - 4, cy + 6), 2)
+            pygame.draw.line(self.surface, config.UI_GOLD, (cx + 4, cy - 8), (cx + 4, cy + 8), 2)
+        elif pid == "neural_core":
+            pts = [(cx, cy - 13), (cx + 12, cy), (cx, cy + 13), (cx - 12, cy)]
+            pygame.draw.polygon(self.surface, col, pts, 2)
+            pygame.draw.circle(self.surface, (255, 240, 250), (cx, cy), 4)
+        elif pid == "sovereign_cell":
+            pygame.draw.rect(self.surface, col, (cx - 9, cy - 12, 18, 24), 2, border_radius=4)
+            pygame.draw.rect(self.surface, col, (cx - 4, cy - 15, 8, 3))
+            pygame.draw.rect(self.surface, config.UI_GOLD, (cx - 5, cy - 4, 10, 12))
+        elif pid == "module_pods":
+            for ox, oy in ((-7, -6), (7, -6), (-7, 6), (7, 6)):
+                pygame.draw.rect(self.surface, col, (cx + ox - 5, cy + oy - 4, 10, 8), 2, border_radius=2)
+        elif pid == "void_seals":
+            pygame.draw.circle(self.surface, col, (cx - 4, cy - 3), 9, 2)
+            pygame.draw.circle(self.surface, col, (cx + 5, cy + 4), 8, 2)
+        else:
+            # titanium_scrap
+            pygame.draw.polygon(self.surface, col, [(cx - 12, cy + 8), (cx - 4, cy - 12), (cx + 12, cy - 4), (cx + 4, cy + 11)], 2)
+            pygame.draw.line(self.surface, col, (cx - 6, cy + 2), (cx + 6, cy - 3), 2)
+
+    def _draw_exo_rig_modal(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
+        unlocked = is_exo_rig_unlocked(save_data)
+        exo = save_data.get("exo_rig", {})
+        finalized = bool(exo.get("finalized", False))
+        rect = self._modal_frame(
+            "HOLLOW SOVEREIGN EXO-RIG BAY", "exo_rig",
+            config.UI_CYAN if unlocked else config.UI_CRIMSON,
+            save_data, mouse_pos,
+        )
+
+        # 1. LOCKED GATE BEFORE PLANET 10 CLEAR
+        if not unlocked:
+            cleared = len(save_data.get("cleared_sectors", []))
+            box = pygame.Rect(rect.centerx - 340, rect.centery - 150, 680, 300)
+            self._panel(box, border_col=config.UI_CRIMSON, fill=(18, 10, 18, 240), radius=14)
+            # Vector Padlock Icon
+            lx, ly = box.centerx, box.y + 62
+            pygame.draw.arc(self.surface, config.UI_CRIMSON, (lx - 18, ly - 32, 36, 36), 0.0, math.pi, 4)
+            pygame.draw.rect(self.surface, config.UI_CRIMSON, (lx - 24, ly - 14, 48, 34), 3, border_radius=6)
+            pygame.draw.circle(self.surface, config.UI_GOLD, (lx, ly + 2), 5)
+
+            t1 = self.f_h1.render("DRY DOCK LOCKED — CLEAR PLANET 10", True, config.UI_CRIMSON)
+            t2 = self.f_h2.render("SECTOR X: OBSIDIAN MAW REQUIRED", True, config.UI_GOLD)
+            t3 = self.f_bold.render(f"CAMPAIGN PROGRESS: {cleared} / 10 SECTORS CLEARED", True, config.UI_TEXT)
+            t4 = self.f_small.render("BOSSES WILL NOT DROP EXO-RIG PARTS UNTIL PLANET 10 IS CLEARED.", True, config.UI_MUTED)
+            t5 = self.f_small.render("ONCE BUILT: ATTACH TO ANY SHIP, SAME HITBOX, AUTO-REPAIRS AT BASE.", True, config.UI_CYAN)
+            self.surface.blit(t1, t1.get_rect(center=(box.centerx, box.y + 116)))
+            self.surface.blit(t2, t2.get_rect(center=(box.centerx, box.y + 150)))
+            self.surface.blit(t3, t3.get_rect(center=(box.centerx, box.y + 190)))
+            self.surface.blit(t4, t4.get_rect(center=(box.centerx, box.y + 228)))
+            self.surface.blit(t5, t5.get_rect(center=(box.centerx, box.y + 254)))
+            return
+
+        # 2. LDoE CHOPPER-STYLE 10-PART BLUEPRINT ASSEMBLY VIEW
+        if not finalized:
+            inst = exo.get("installed", {})
+            inv = exo.get("inventory", {})
+            complete = is_exo_rig_blueprint_complete(save_data)
+            slots_done = sum(1 for p in EXO_RIG_BLUEPRINT if int(inst.get(p["id"], 0)) >= p["need"])
+            any_installable = any(int(inv.get(p["id"], 0)) > 0 and int(inst.get(p["id"], 0)) < p["need"] for p in EXO_RIG_BLUEPRINT)
+
+            sub = self.f_small.render(
+                f"COLLECT BOSS DROPS AFTER PLANET 10  |  CLICK PART TILES TO INSTALL  |  {slots_done}/10 SLOTS COMPLETE",
+                True, config.UI_CYAN,
+            )
+            self.surface.blit(sub, sub.get_rect(center=(rect.centerx, rect.y + 66)))
+
+            # Central Holographic Blueprint Sheet (mirrors LDoE Chopper center blueprint!)
+            bp_w, bp_h = 286, 250
+            bp = pygame.Rect(rect.centerx - bp_w // 2, rect.y + 168, bp_w, bp_h)
+            pygame.draw.rect(self.surface, (16, 36, 66), bp, border_radius=8)
+            for gx in range(bp.x + 18, bp.right, 22):
+                pygame.draw.line(self.surface, (28, 62, 108), (gx, bp.y + 4), (gx, bp.bottom - 4), 1)
+            for gy in range(bp.y + 18, bp.bottom, 22):
+                pygame.draw.line(self.surface, (28, 62, 108), (bp.x + 4, gy), (bp.right - 4, gy), 1)
+            pygame.draw.rect(self.surface, config.UI_GOLD if complete else config.UI_CYAN, bp, 2, border_radius=8)
+
+            # Hollow Exo-Rig Blueprint Wireframe Schematic inside central card
+            cx, cy = bp.centerx, bp.centery - 8
+            hex_pts = [(cx + int(math.cos(i * math.tau / 6) * 66), cy + int(math.sin(i * math.tau / 6) * 66)) for i in range(6)]
+            pygame.draw.polygon(self.surface, (170, 232, 255), hex_pts, 2)
+            pygame.draw.circle(self.surface, (110, 195, 245), (cx, cy), 42, 1)
+            # Wing pylon wireframes
+            pygame.draw.polygon(self.surface, (220, 244, 255), [(cx - 34, cy - 36), (cx - 88, cy - 18), (cx - 76, cy + 36), (cx - 34, cy + 20)], 2)
+            pygame.draw.polygon(self.surface, (220, 244, 255), [(cx + 34, cy - 36), (cx + 88, cy - 18), (cx + 76, cy + 36), (cx + 34, cy + 20)], 2)
+            # Inner docked base ship silhouette (showing identical hitbox!)
+            pygame.draw.polygon(self.surface, config.UI_GOLD, [(cx, cy - 22), (cx + 16, cy + 14), (cx, cy + 6), (cx - 16, cy + 14)], 2)
+            b_lbl = self.f_small.render("HOLLOW SOVEREIGN MK-I  (SAME HITBOX)", True, (210, 238, 255))
+            self.surface.blit(b_lbl, b_lbl.get_rect(center=(bp.centerx, bp.bottom - 18)))
+
+            # 10 Surrounding Part Slots (exact 2 top / 3 left / 3 right / 2 bottom layout!)
+            tw, th = 128, 76
+            gap = 10
+            slot_pos = {
+                "top_l":   (bp.centerx - tw - gap // 2, bp.y - th - gap),
+                "top_r":   (bp.centerx + gap // 2,      bp.y - th - gap),
+                "left_0":  (bp.x - tw - gap,            bp.y),
+                "left_1":  (bp.x - tw - gap,            bp.y + th + gap),
+                "left_2":  (bp.x - tw - gap,            bp.y + (th + gap) * 2),
+                "right_0": (bp.right + gap,             bp.y),
+                "right_1": (bp.right + gap,             bp.y + th + gap),
+                "right_2": (bp.right + gap,             bp.y + (th + gap) * 2),
+                "bot_l":   (bp.centerx - tw - gap // 2, bp.bottom + gap),
+                "bot_r":   (bp.centerx + gap // 2,      bp.bottom + gap),
+            }
+            for pdef in EXO_RIG_BLUEPRINT:
+                pid = pdef["id"]
+                sx, sy = slot_pos[pdef["slot"]]
+                tile = pygame.Rect(sx, sy, tw, th)
+                have_inst = int(inst.get(pid, 0))
+                have_bag = int(inv.get(pid, 0))
+                need = pdef["need"]
+                is_full = have_inst >= need
+                can_add = (not is_full) and have_bag > 0
+                hov = tile.collidepoint(mouse_pos)
+                bcol = config.UI_MINT if is_full else (config.UI_GOLD if can_add else (pdef["col"] if hov else config.UI_BORDER))
+                fill = (16, 32, 28, 232) if is_full else ((26, 26, 18, 236) if can_add else (14, 19, 30, 230))
+                self._panel(tile, border_col=bcol, fill=fill, radius=8)
+                self._draw_exo_part_icon(pid, tile.x + 28, tile.y + 30, config.UI_MINT if is_full else pdef["col"])
+                ns = self.f_small.render(pdef["short"], True, config.UI_TEXT)
+                self.surface.blit(ns, (tile.x + 54, tile.y + 10))
+                cs = self.f_bold.render(f"{have_inst}/{need}", True, config.UI_MINT if is_full else (config.UI_GOLD if can_add else config.UI_MUTED))
+                self.surface.blit(cs, (tile.x + 54, tile.y + 28))
+                if can_add:
+                    bs = self.f_small.render(f"+{have_bag} BAG", True, config.UI_GOLD)
+                    self.surface.blit(bs, (tile.x + 10, tile.bottom - 19))
+                    self.buttons.append((tile, "exo_install_part", pid))
+                elif is_full:
+                    bs = self.f_small.render("INSTALLED", True, config.UI_MINT)
+                    self.surface.blit(bs, (tile.x + 10, tile.bottom - 19))
+                else:
+                    bs = self.f_small.render(pdef["tier"], True, pdef["col"])
+                    self.surface.blit(bs, (tile.x + 10, tile.bottom - 19))
+
+            # Bottom Action Row: INSTALL ALL + Glowing Gold FINALIZE Button!
+            btn_y = rect.bottom - 56
+            if any_installable:
+                self._button(pygame.Rect(rect.centerx - 250, btn_y, 210, 42), "INSTALL ALL", "exo_install_all", None, config.UI_CYAN, mouse_pos)
+                fin_r = pygame.Rect(rect.centerx - 20, btn_y, 260, 42)
+            else:
+                fin_r = pygame.Rect(rect.centerx - 130, btn_y, 260, 42)
+            if complete:
+                self._button(fin_r, "FINALIZE EXO-RIG", "exo_finalize", None, config.UI_GOLD, mouse_pos)
+            else:
+                self._panel(fin_r, border_col=config.UI_BORDER, fill=(22, 22, 26, 210), radius=8)
+                fl = self.f_bold.render("FINALIZE (INCOMPLETE)", True, config.UI_MUTED)
+                self.surface.blit(fl, fl.get_rect(center=fin_r.center))
+            return
+
+        # 3. FINALIZED MODULAR LOADOUT & SOVEREIGN BOSS SKILL CHIPS
+        stats = compute_exo_rig_stats(save_data)
+        equipped = stats["equipped"]
+
+        # Top Status Bar: AUTO-REPAIRED 100% + EQUIP / UNEQUIP Toggle
+        top_bar = pygame.Rect(rect.x + 28, rect.y + 62, rect.w - 56, 54)
+        self._panel(top_bar, border_col=config.UI_MINT if equipped else config.UI_CYAN, fill=(12, 20, 32, 232), radius=10)
+        self.surface.blit(self.f_h2.render("HOLLOW SOVEREIGN MK-I  —  AUTO-REPAIRED 100%", True, config.UI_MINT), (top_bar.x + 16, top_bar.y + 8))
+        stat_str = (
+            f"RIG HP: {int(stats['max_hp'])}  |  +{stats['dmg_bonus']:.1f} DMG  |  +{stats['fr_bonus']:.2f} ROF  |  "
+            f"+{int(stats['spd_bonus'])} SPD  |  WT {stats['weight']} / EN {stats['en_load']}  |  HITBOX: IDENTICAL"
+        )
+        self.surface.blit(self.f_small.render(stat_str, True, config.UI_TEXT), (top_bar.x + 16, top_bar.y + 32))
+        self._button(
+            pygame.Rect(top_bar.right - 210, top_bar.y + 8, 196, 38),
+            "UNEQUIP RIG" if equipped else "EQUIP EXO-RIG",
+            "exo_toggle_equip", None,
+            config.UI_ORANGE if equipped else config.UI_GOLD,
+            mouse_pos,
+        )
+
+        # 3 Modular Columns: FRAME CORE | WING ORDNANCE | THRUSTER PACK
+        cols_cfg = [
+            ("FRAME CORE",    EXO_RIG_FRAMES,    stats["frame_id"],    "exo_set_frame"),
+            ("WING ORDNANCE", EXO_RIG_WINGS,     stats["wing_id"],     "exo_set_wing"),
+            ("THRUSTER PACK", EXO_RIG_THRUSTERS, stats["thruster_id"], "exo_set_thruster"),
+        ]
+        col_w = (rect.w - 80) // 3
+        for ci, (ctitle, catalog, cur_id, act_name) in enumerate(cols_cfg):
+            cx0 = rect.x + 28 + ci * (col_w + 12)
+            cy0 = top_bar.bottom + 14
+            self.surface.blit(self.f_bold.render(ctitle, True, config.UI_CYAN), (cx0 + 4, cy0))
+            for ri, (mid, mdef) in enumerate(catalog.items()):
+                card = pygame.Rect(cx0, cy0 + 24 + ri * 66, col_w, 58)
+                is_sel = (mid == cur_id)
+                self._panel(card, border_col=config.UI_GOLD if is_sel else mdef["col"], fill=(22, 30, 44, 236) if is_sel else (12, 17, 28, 224), radius=8)
+                self.surface.blit(self.f_bold.render(mdef["name"] + ("  [ACTIVE]" if is_sel else ""), True, config.UI_GOLD if is_sel else mdef["col"]), (card.x + 12, card.y + 8))
+                self.surface.blit(self.f_small.render(mdef["short"], True, config.UI_TEXT), (card.x + 12, card.y + 30))
+                self.buttons.append((card, act_name, mid))
+
+        # Bottom Sovereign Boss Skill Chip Rack (5 Boss Chips)
+        chip_y = top_bar.bottom + 248
+        owned_chips = set(exo.get("owned_chips", []))
+        cur_chip = stats["skill_chip"]
+        self.surface.blit(self.f_bold.render("SOVEREIGN BOSS SKILL CHIPS  (DROPPED BY FINAL BOSSES — ACTIVE WHILE RIG INTACT)", True, config.UI_GOLD), (rect.x + 32, chip_y))
+        cw = (rect.w - 88) // 5
+        for ci, (cid, cdef) in enumerate(EXO_RIG_SKILL_CHIPS.items()):
+            cr = pygame.Rect(rect.x + 28 + ci * (cw + 8), chip_y + 24, cw, 92)
+            is_own = cid in owned_chips
+            is_eq = (cid == cur_chip)
+            bcol = config.UI_GOLD if is_eq else (cdef["col"] if is_own else config.UI_BORDER)
+            fill = (24, 28, 42, 240) if is_eq else ((14, 20, 32, 230) if is_own else (12, 14, 20, 200))
+            self._panel(cr, border_col=bcol, fill=fill, radius=8)
+            self.surface.blit(self.f_bold.render(cdef["code"], True, cdef["col"] if is_own else config.UI_MUTED), (cr.x + 10, cr.y + 8))
+            self.surface.blit(self.f_small.render(cdef["name"][:17], True, config.UI_TEXT if is_own else config.UI_MUTED), (cr.x + 10, cr.y + 28))
+            st_lbl = "EQUIPPED" if is_eq else ("CLICK TO EQUIP" if is_own else "BOSS DROP")
+            self.surface.blit(self.f_small.render(st_lbl, True, config.UI_GOLD if is_eq else (config.UI_MINT if is_own else config.UI_MUTED)), (cr.x + 10, cr.bottom - 22))
+            if is_own:
+                self.buttons.append((cr, "exo_set_chip", cid))

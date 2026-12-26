@@ -85,6 +85,22 @@ class Player:
     parts: dict[str, int] = field(default_factory=lambda: {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1})
     trail: list[tuple[float, float]] = field(default_factory=list)
 
+    # Hollow Sovereign Exo-Rig (attachable, breakable armor frame; keeps player.radius identical!)
+    exo_active: bool = False
+    exo_hp: float = 0.0
+    exo_max_hp: float = 0.0
+    exo_broken: bool = False
+    exo_skill_cd: float = 0.0
+    exo_skill_cd_max: float = 9.0
+    exo_skill_chip: str | None = None
+    exo_dmg_bonus: float = 0.0
+    exo_fr_bonus: float = 0.0
+    exo_spd_bonus: float = 0.0
+    exo_armor_bonus: float = 0.0
+    exo_frame_id: str = "hollow_aegis"
+    exo_wing_id: str = "arc_pylons"
+    exo_thruster_id: str = "ion_halo"
+
 
 @dataclass
 class Enemy:

@@ -1077,3 +1077,248 @@ MAJOR_TEAM_BUFFS: list[dict] = [
     {"id": "mtb_chrono_flux", "name": "CHRONO ASCENSION",    "short": "+35% ROF, -30% Dash CD & +35% Ult",      "col": (72, 232, 255)},
     {"id": "mtb_immortal",    "name": "CITADEL BLESSING",    "short": "+40% Max HP, +3 Shield & +15% Armor",    "col": (84, 240, 178)},
 ]
+
+
+# ===========================================================================
+# 10. HOLLOW SOVEREIGN EXO-RIG (PLANET 10 GATE, 10-PART BLUEPRINT & BOSS CHIPS)
+# ===========================================================================
+EXO_RIG_UNLOCK_SECTOR_IDX: int = 9  # Planet 10: SECTOR X — OBSIDIAN MAW (0-indexed)
+
+EXO_RIG_BLUEPRINT: list[dict] = [
+    # Arranged around the central holographic blueprint just like LDoE Chopper assembly!
+    # Top row (2)
+    {"id": "alloy_bolts",      "name": "ALLOY BOLTS",      "short": "BOLTS",  "need": 30, "tier": "COMMON", "col": (165, 198, 224), "slot": "top_l"},
+    {"id": "gyro_bearings",    "name": "GYRO BEARINGS",    "short": "GYRO",   "need": 10, "tier": "RARE",   "col": (92, 228, 255),  "slot": "top_r"},
+    # Left column (3)
+    {"id": "reactor_pistons",  "name": "REACTOR PISTONS",  "short": "PISTON", "need": 20, "tier": "COMMON", "col": (255, 186, 82),  "slot": "left_0"},
+    {"id": "aether_wiring",    "name": "AETHER WIRING",    "short": "WIRING", "need": 10, "tier": "RARE",   "col": (84, 240, 178),  "slot": "left_1"},
+    {"id": "vector_thrusters", "name": "VECTOR THRUSTERS", "short": "THRUST", "need": 2,  "tier": "EPIC",   "col": (178, 122, 255), "slot": "left_2"},
+    # Right column (3)
+    {"id": "neural_core",      "name": "NEURAL CORE",      "short": "NEURAL", "need": 1,  "tier": "MYTHIC", "col": (255, 76, 152),  "slot": "right_0"},
+    {"id": "sovereign_cell",   "name": "SOVEREIGN CELL",   "short": "CELL",   "need": 1,  "tier": "MYTHIC", "col": (255, 212, 72),  "slot": "right_1"},
+    {"id": "module_pods",      "name": "MODULE PODS",      "short": "PODS",   "need": 4,  "tier": "EPIC",   "col": (96, 218, 255),  "slot": "right_2"},
+    # Bottom row (2)
+    {"id": "void_seals",       "name": "VOID SEALS",       "short": "SEALS",  "need": 20, "tier": "COMMON", "col": (146, 176, 215), "slot": "bot_l"},
+    {"id": "titanium_scrap",   "name": "TITANIUM SCRAP",   "short": "SCRAP",  "need": 30, "tier": "COMMON", "col": (195, 208, 225), "slot": "bot_r"},
+]
+
+EXO_RIG_BLUEPRINT_MAP: dict[str, dict] = {p["id"]: p for p in EXO_RIG_BLUEPRINT}
+
+EXO_RIG_FRAMES: dict[str, dict] = {
+    "hollow_aegis": {
+        "id": "hollow_aegis", "name": "HOLLOW AEGIS", "tag": "BALANCED",
+        "col": (72, 232, 255), "hdr": (0.45, 2.55, 2.95),
+        "hp": 140.0, "dmg": 4.0, "fr": 0.35, "spd": 12.0, "armor": 0.08, "weight": 48, "en": 52,
+        "short": "+140 Rig HP  +4 DMG  +8% Armor",
+    },
+    "hollow_striker": {
+        "id": "hollow_striker", "name": "HOLLOW STRIKER", "tag": "ASSAULT",
+        "col": (255, 198, 72), "hdr": (2.90, 1.95, 0.42),
+        "hp": 105.0, "dmg": 9.5, "fr": 0.75, "spd": 24.0, "armor": 0.04, "weight": 42, "en": 64,
+        "short": "+105 Rig HP  +9.5 DMG  +0.75 ROF",
+    },
+    "hollow_phantom": {
+        "id": "hollow_phantom", "name": "HOLLOW PHANTOM", "tag": "AGILE",
+        "col": (188, 118, 255), "hdr": (2.05, 0.78, 2.95),
+        "hp": 115.0, "dmg": 6.5, "fr": 0.55, "spd": 42.0, "armor": 0.06, "weight": 34, "en": 58,
+        "short": "+115 Rig HP  +42 SPD  +0.55 ROF",
+    },
+}
+
+EXO_RIG_WINGS: dict[str, dict] = {
+    "arc_pylons": {
+        "id": "arc_pylons", "name": "ARC PYLONS", "col": (72, 232, 255),
+        "hp": 15.0, "dmg": 3.5, "fr": 0.35, "spd": 0.0, "weight": 18, "en": 22,
+        "short": "+3.5 DMG  +0.35 ROF  +15 Rig HP",
+    },
+    "nova_rails": {
+        "id": "nova_rails", "name": "NOVA RAILS", "col": (255, 138, 68),
+        "hp": 10.0, "dmg": 6.5, "fr": 0.15, "spd": -6.0, "weight": 26, "en": 28,
+        "short": "+6.5 DMG  +10 Rig HP  Heavy Rails",
+    },
+    "aegis_vanes": {
+        "id": "aegis_vanes", "name": "AEGIS VANES", "col": (84, 240, 178),
+        "hp": 45.0, "dmg": 1.5, "fr": 0.20, "spd": 6.0, "weight": 22, "en": 16,
+        "short": "+45 Rig HP  +6 SPD  Reinforced",
+    },
+}
+
+EXO_RIG_THRUSTERS: dict[str, dict] = {
+    "ion_halo": {
+        "id": "ion_halo", "name": "ION HALO", "col": (84, 240, 178),
+        "hp": 15.0, "dmg": 0.0, "fr": 0.15, "spd": 20.0, "weight": 12, "en": 14,
+        "short": "+20 SPD  +15 Rig HP  +0.15 ROF",
+    },
+    "blink_jets": {
+        "id": "blink_jets", "name": "BLINK JETS", "col": (178, 122, 255),
+        "hp": 0.0, "dmg": 1.5, "fr": 0.25, "spd": 36.0, "weight": 10, "en": 20,
+        "short": "+36 SPD  +0.25 ROF  Hyper-Agile",
+    },
+    "vector_boost": {
+        "id": "vector_boost", "name": "VECTOR BOOST", "col": (255, 204, 72),
+        "hp": 30.0, "dmg": 2.0, "fr": 0.05, "spd": 14.0, "weight": 16, "en": 18,
+        "short": "+30 Rig HP  +2 DMG  +14 SPD",
+    },
+}
+
+EXO_RIG_SKILL_CHIPS: dict[str, dict] = {
+    "chip_helios": {
+        "id": "chip_helios", "boss_id": "boss_helios", "name": "HELIOS CORONA", "code": "SOLAR",
+        "col": (255, 196, 68), "hdr": (2.95, 1.88, 0.38), "cd": 8.5,
+        "short": "Fires 12 piercing solar flares in a 360 nova burst",
+    },
+    "chip_leviathan": {
+        "id": "chip_leviathan", "boss_id": "boss_leviathan", "name": "CRYO MAELSTROM", "code": "CRYO",
+        "col": (72, 232, 255), "hdr": (0.45, 2.55, 2.95), "cd": 8.0,
+        "short": "Launches 8 frost-seeking needles that chill hostiles",
+    },
+    "chip_kronos": {
+        "id": "chip_kronos", "boss_id": "boss_kronos", "name": "KRONOS RAIL-LANCE", "code": "RAIL",
+        "col": (255, 118, 62), "hdr": (2.90, 0.92, 0.35), "cd": 7.5,
+        "short": "Fires a twin high-velocity railgun volley at nearest foe",
+    },
+    "chip_seraph": {
+        "id": "chip_seraph", "boss_id": "boss_seraph", "name": "SERAPH AEGIS PULSE", "code": "AEGIS",
+        "col": (84, 240, 178), "hdr": (0.45, 2.85, 1.65), "cd": 10.0,
+        "short": "Erases nearby enemy bullets & blasts a shock ring",
+    },
+    "chip_archivist": {
+        "id": "chip_archivist", "boss_id": "boss_archivist", "name": "ARCHIVIST SINGULARITY", "code": "VOID",
+        "col": (198, 108, 255), "hdr": (2.15, 0.72, 2.95), "cd": 9.5,
+        "short": "Deploys a gravity singularity that pulls & shreds foes",
+    },
+}
+
+
+def is_exo_rig_unlocked(save_data: dict) -> bool:
+    """Planet 10 (Sector X — Obsidian Maw, index 9) MUST be cleared to unlock Exo-Rig Bay & boss drops."""
+    cleared = save_data.get("cleared_sectors", [])
+    return EXO_RIG_UNLOCK_SECTOR_IDX in cleared
+
+
+def is_exo_rig_blueprint_complete(save_data: dict) -> bool:
+    exo = save_data.get("exo_rig", {})
+    inst = exo.get("installed", {})
+    return all(int(inst.get(p["id"], 0)) >= p["need"] for p in EXO_RIG_BLUEPRINT)
+
+
+def compute_exo_rig_stats(save_data: dict) -> dict:
+    exo = save_data.get("exo_rig", {})
+    unlocked = is_exo_rig_unlocked(save_data)
+    finalized = bool(exo.get("finalized", False))
+    equipped = bool(exo.get("equipped", False))
+    active = unlocked and finalized and equipped
+    fid = exo.get("frame_id", "hollow_aegis")
+    wid = exo.get("wing_id", "arc_pylons")
+    tid = exo.get("thruster_id", "ion_halo")
+    fr = EXO_RIG_FRAMES.get(fid, EXO_RIG_FRAMES["hollow_aegis"])
+    wg = EXO_RIG_WINGS.get(wid, EXO_RIG_WINGS["arc_pylons"])
+    th = EXO_RIG_THRUSTERS.get(tid, EXO_RIG_THRUSTERS["ion_halo"])
+    chip_id = exo.get("equipped_chip")
+    if chip_id not in EXO_RIG_SKILL_CHIPS or chip_id not in exo.get("owned_chips", []):
+        chip_id = None
+    return {
+        "unlocked": unlocked,
+        "finalized": finalized,
+        "equipped": equipped,
+        "active": active,
+        "max_hp": float(fr["hp"] + wg["hp"] + th["hp"]),
+        "dmg_bonus": float(fr["dmg"] + wg["dmg"] + th["dmg"]),
+        "fr_bonus": float(fr["fr"] + wg["fr"] + th["fr"]),
+        "spd_bonus": float(fr["spd"] + wg["spd"] + th["spd"]),
+        "armor_bonus": float(fr["armor"]),
+        "weight": int(fr["weight"] + wg["weight"] + th["weight"]),
+        "en_load": int(fr["en"] + wg["en"] + th["en"]),
+        "frame_id": fid,
+        "wing_id": wid,
+        "thruster_id": tid,
+        "skill_chip": chip_id,
+    }
+
+
+def roll_exo_rig_boss_drops(
+    save_data: dict,
+    boss_id: str,
+    difficulty_idx: int = 0,
+    mode: str = "campaign",
+) -> list[dict]:
+    """Roll Exo-Rig blueprint parts & Boss Skill Chips on Final Boss kill.
+
+    STRICT GATE: Returns [] (zero drops) if Planet 10 (sector index 9) is NOT cleared!
+    """
+    if not is_exo_rig_unlocked(save_data):
+        return []
+
+    exo = save_data.setdefault("exo_rig", {})
+    inv = exo.setdefault("inventory", {})
+    inst = exo.setdefault("installed", {})
+    owned_chips = exo.setdefault("owned_chips", [])
+    pity = int(exo.get("pity_kills", 0)) + 1
+
+    # Difficulty tier scaling: EASY 1.0x < MEDIUM 1.35x < HARD 1.80x < DEMONIC 2.40x
+    diff_idx = max(0, min(3, int(difficulty_idx)))
+    diff_mul = (1.00, 1.35, 1.80, 2.40)[diff_idx]
+    mode_mul = 1.25 if mode in ("hunt", "endless") else 1.0
+    rng = random.Random()
+    drops: list[dict] = []
+
+    def _still_needs(pid: str) -> bool:
+        need = EXO_RIG_BLUEPRINT_MAP[pid]["need"]
+        have = int(inst.get(pid, 0)) + int(inv.get(pid, 0))
+        return have < need
+
+    # 1. Guaranteed common/uncommon structural salvage bundle (scales with difficulty)
+    commons = ["alloy_bolts", "titanium_scrap", "reactor_pistons", "void_seals"]
+    rares = ["gyro_bearings", "aether_wiring"]
+    epics = ["vector_thrusters", "module_pods"]
+    mythics = ["neural_core", "sovereign_cell"]
+
+    # Pick 2 common bundles
+    common_pool = [p for p in commons if _still_needs(p)] or commons
+    for pid in rng.sample(common_pool, min(2, len(common_pool))):
+        qty = max(1, int(round(rng.randint(2, 4) * diff_mul * mode_mul)))
+        inv[pid] = int(inv.get(pid, 0)) + qty
+        pdef = EXO_RIG_BLUEPRINT_MAP[pid]
+        drops.append({"id": pid, "qty": qty, "name": pdef["name"], "col": pdef["col"], "kind": "part"})
+
+    # 2. Rare part roll (45% base * diff_mul)
+    if rng.random() < min(0.95, 0.45 * diff_mul * mode_mul):
+        rare_pool = [p for p in rares if _still_needs(p)] or rares
+        pid = rng.choice(rare_pool)
+        qty = 1 + (1 if diff_idx >= 2 and rng.random() < 0.55 else 0)
+        inv[pid] = int(inv.get(pid, 0)) + qty
+        pdef = EXO_RIG_BLUEPRINT_MAP[pid]
+        drops.append({"id": pid, "qty": qty, "name": pdef["name"], "col": pdef["col"], "kind": "part"})
+
+    # 3. Epic part roll (20% base * diff_mul)
+    if rng.random() < min(0.80, 0.20 * diff_mul * mode_mul):
+        epic_pool = [p for p in epics if _still_needs(p)] or epics
+        pid = rng.choice(epic_pool)
+        inv[pid] = int(inv.get(pid, 0)) + 1
+        pdef = EXO_RIG_BLUEPRINT_MAP[pid]
+        drops.append({"id": pid, "qty": 1, "name": pdef["name"], "col": pdef["col"], "kind": "part"})
+
+    # 4. Mythic 1/1 part roll with soft pity (from kill 8) and hard pity (kill 15)
+    needed_mythics = [p for p in mythics if _still_needs(p)]
+    if needed_mythics:
+        base_m = 0.05 * diff_mul * mode_mul
+        pity_bonus = max(0, pity - 7) * 0.08
+        if pity >= 15 or rng.random() < min(1.0, base_m + pity_bonus):
+            pid = rng.choice(needed_mythics)
+            inv[pid] = int(inv.get(pid, 0)) + 1
+            pdef = EXO_RIG_BLUEPRINT_MAP[pid]
+            drops.append({"id": pid, "qty": 1, "name": pdef["name"], "col": pdef["col"], "kind": "mythic"})
+            pity = 0
+    exo["pity_kills"] = pity
+
+    # 5. Boss Sovereign Skill Chip drop (35% base * diff_mul, guaranteed on Hard/Demonic if missing)
+    chip_match = next((c for c in EXO_RIG_SKILL_CHIPS.values() if c["boss_id"] == boss_id), None)
+    if chip_match and chip_match["id"] not in owned_chips:
+        chip_chance = min(1.0, 0.35 * diff_mul * mode_mul)
+        if diff_idx >= 2 or rng.random() < chip_chance:
+            owned_chips.append(chip_match["id"])
+            if not exo.get("equipped_chip"):
+                exo["equipped_chip"] = chip_match["id"]
+            drops.append({"id": chip_match["id"], "qty": 1, "name": f"CHIP: {chip_match['name']}", "col": chip_match["col"], "kind": "chip"})
+
+    return drops

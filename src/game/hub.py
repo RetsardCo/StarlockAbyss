@@ -14,16 +14,17 @@ import random
 
 from src import config
 from src.engine.renderer import Renderer2D
-from src.engine.vfx_art import draw_black_hole_portal, draw_bullet, draw_chamber_walls, draw_player_ship
-from src.game.data import SHIP_ORDER, compute_meta_bonuses
+from src.engine.vfx_art import draw_black_hole_portal, draw_bullet, draw_chamber_walls, draw_exo_rig_frame, draw_player_ship
+from src.game.data import SHIP_ORDER, compute_exo_rig_stats, compute_meta_bonuses, is_exo_rig_unlocked
 from src.game.entities import Bullet, FloatingText, Player
 
-# Expanded Grand Anchorage Stations: 4 Mode Portals (Campaign, Hunt, Endless, PVP) + Firing Range + 4 Wings!
+# Expanded Grand Anchorage Stations: 4 Mode Portals + Exo-Rig Dry Dock + Firing Range + 4 Wings!
 HUB_STATIONS: list[dict] = [
     {"id": "sovereign_hunt", "label": "SOVEREIGN HUNT", "room": "BOSS HUNT PORTAL",   "x": -440.0, "y": 540.0,  "r": 80.0, "hdr": (2.75, 1.85, 0.35), "ui": config.UI_GOLD,    "is_portal": True,  "portal_theme": "treasure"},
     {"id": "warp_gate",      "label": "CAMPAIGN GATE",  "room": "CAMPAIGN CONCOURSE", "x": -150.0, "y": 590.0,  "r": 82.0, "hdr": (1.55, 0.65, 2.65), "ui": config.UI_VIOLET,  "is_portal": True,  "portal_theme": "anomaly"},
     {"id": "endless_abyss",  "label": "ENDLESS ABYSS",  "room": "INFINITE LOOP GATE", "x": 150.0,  "y": 590.0,  "r": 82.0, "hdr": (2.75, 0.28, 0.62), "ui": config.UI_CRIMSON, "is_portal": True,  "portal_theme": "boss"},
     {"id": "pvp_arena",      "label": "PVP ARENA",      "room": "LAN / HOTSPOT DUEL", "x": 440.0,  "y": 540.0,  "r": 80.0, "hdr": (0.38, 2.45, 2.95), "ui": config.UI_CYAN,    "is_portal": True,  "portal_theme": "anomaly"},
+    {"id": "exo_rig",        "label": "EXO-RIG BAY",    "room": "HOLLOW DRY DOCK",    "x": 0.0,    "y": 230.0,  "r": 70.0, "hdr": (0.42, 2.65, 2.95), "ui": config.UI_CYAN,    "is_portal": False},
     {"id": "hangar",         "label": "HANGAR BAY",     "room": "HANGAR WING",        "x": -960.0, "y": 260.0,  "r": 72.0, "hdr": (2.30, 1.72, 0.42), "ui": config.UI_GOLD,    "is_portal": False},
     {"id": "engineering",    "label": "FOUNDRY",        "room": "ROBOTICS BAY",       "x": -960.0, "y": -280.0, "r": 74.0, "hdr": (0.45, 2.15, 2.55), "ui": config.UI_CYAN,    "is_portal": False},
     {"id": "skills",         "label": "CONSTELLATION",  "room": "OBSERVATORY",        "x": 960.0,  "y": 260.0,  "r": 74.0, "hdr": (1.80, 0.80, 2.65), "ui": config.UI_VIOLET,  "is_portal": False},
@@ -532,9 +533,13 @@ class AnchorageHub:
         # 3. Central Atrium medallion & illuminated walkways
         r.glow.add_ring(0.0, 0.0, 108.0, 2.2, (0.45, 1.25, 1.85), 0.34, 40)
         r.glow.add_ring(0.0, 0.0, 72.0, 1.8, config.COL_VEX_GOLD, 0.40, 28, t * 0.5, t * 0.5 + 4.4)
+        exo_unlocked = is_exo_rig_unlocked(self.save_data)
+        exo_stats = compute_exo_rig_stats(self.save_data)
         for st in HUB_STATIONS:
             active = self.nearby_station is not None and self.nearby_station["id"] == st["id"]
             col = st["hdr"]
+            if st["id"] == "exo_rig" and not exo_unlocked:
+                col = (2.65, 0.42, 0.55)
             r.glow.add_line(0.0, 0.0, st["x"], st["y"], 2.4 if active else 1.2, col, 0.48 if active else 0.16)
 
             if st["is_portal"]:
@@ -547,11 +552,28 @@ class AnchorageHub:
                     st["x"], st["y"], rad * 0.72, 2.0, col, 0.72 if active else 0.32, 16,
                     t * 1.4, t * 1.4 + 3.4,
                 )
+                if st["id"] == "exo_rig" and exo_unlocked:
+                    # Holographic Hollow Exo-Rig Dry Dock preview rotating on the bay pad
+                    draw_exo_rig_frame(
+                        r, st["x"], st["y"], t * 0.75, t,
+                        integrity_ratio=1.0,
+                        frame_id=exo_stats["frame_id"],
+                        wing_id=exo_stats["wing_id"],
+                        scale=0.88,
+                    )
 
-        # 4. Player Ship with live Hill-Climb visual parts
+        # 4. Player Ship with live Hill-Climb visual parts (+ Auto-Repaired Hollow Exo-Rig if equipped!)
         draw_player_ship(
             r, self.player.x, self.player.y, self.player.angle,
             self.player.ship_id, self.player.parts,
             t, trail_pts=self.player.trail, shield_alpha=0.0, invuln=False,
             paint_id=self.player.paint_id, skin_id=self.player.skin_id,
         )
+        if exo_stats["active"]:
+            draw_exo_rig_frame(
+                r, self.player.x, self.player.y, self.player.angle, t,
+                integrity_ratio=1.0,
+                frame_id=exo_stats["frame_id"],
+                wing_id=exo_stats["wing_id"],
+                scale=1.0,
+            )

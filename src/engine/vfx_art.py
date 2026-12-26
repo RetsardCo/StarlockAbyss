@@ -852,3 +852,66 @@ def draw_bullet(
         tail_y = y - math.sin(ang) * (radius * 2.8)
         r.glow.add_line(tail_x, tail_y, x, y, radius * 1.1, color, 0.92)
         r.glow.add_circle_fill(x, y, radius * 0.65, (2.95, 2.95, 2.95), 0.95, 8)
+
+
+def draw_exo_rig_frame(
+    r: Renderer2D,
+    x: float,
+    y: float,
+    angle: float,
+    time_sec: float,
+    integrity_ratio: float = 1.0,
+    frame_id: str = "hollow_aegis",
+    wing_id: str = "arc_pylons",
+    scale: float = 1.0,
+    ghost_alpha: float = 1.0,
+) -> None:
+    """Sleek hollow/holographic neon-vector Exo-Rig armor frame around ANY docked ship.
+
+    Purely visual outer halo + articulated hollow shoulder pylons & thruster shroud;
+    NEVER enlarges player.radius hitbox and preserves P1-P4 aura visibility.
+    """
+    ratio = max(0.0, min(1.0, integrity_ratio))
+    if ratio <= 0.0:
+        return
+    frame_cols = {
+        "hollow_aegis":   ((0.38, 2.55, 2.95), (2.75, 2.15, 0.55)),
+        "hollow_striker": ((2.90, 1.90, 0.42), (2.95, 0.72, 0.42)),
+        "hollow_phantom": ((2.05, 0.78, 2.95), (0.45, 2.65, 2.95)),
+    }
+    prim, sec = frame_cols.get(frame_id, frame_cols["hollow_aegis"])
+    if ratio < 0.35:
+        # Flickering crimson damage alert when structural integrity is critical
+        flick = 0.55 + 0.45 * math.sin(time_sec * 24.0)
+        prim = (2.95 * flick + prim[0] * (1.0 - flick), 0.38, 0.52)
+    alpha = max(0.10, min(1.0, ghost_alpha)) * (0.78 + 0.14 * math.sin(time_sec * 4.2))
+
+    # 1. Outer hollow hexagonal holographic rib-cage (translucent stroke only, never fills over ship!)
+    ring_r = 39.0 * scale
+    r.glow.add_ring(x, y, ring_r, 2.2 * scale, prim, 0.52 * alpha, 6, angle, angle + math.tau)
+    # Structural Integrity radial arc around outer rim
+    arc_span = max(0.18, math.tau * ratio)
+    r.glow.add_ring(x, y, ring_r + 4.5 * scale, 2.8 * scale, sec if ratio > 0.35 else (2.95, 0.38, 0.52), 0.82 * alpha, 20, angle - arc_span * 0.5, angle + arc_span * 0.5)
+
+    # 2. Twin Hollow Articulated Shoulder / Wing Pylons (open wireframe brackets)
+    if wing_id == "nova_rails":
+        left_pylon = [(22.0, 24.0), (4.0, 34.0), (-24.0, 29.0), (-14.0, 21.0), (14.0, 20.0)]
+        right_pylon = [(px, -py) for px, py in left_pylon]
+    elif wing_id == "aegis_vanes":
+        left_pylon = [(18.0, 26.0), (-4.0, 37.0), (-26.0, 25.0), (-18.0, 19.0), (8.0, 22.0)]
+        right_pylon = [(px, -py) for px, py in left_pylon]
+    else:
+        left_pylon = [(20.0, 22.0), (0.0, 33.0), (-22.0, 26.0), (-12.0, 18.0), (10.0, 18.0)]
+        right_pylon = [(px, -py) for px, py in left_pylon]
+
+    lp = _xf(left_pylon, x, y, angle, scale)
+    rp = _xf(right_pylon, x, y, angle, scale)
+    r.glow.add_poly_stroke(lp, 2.2 * scale, prim, 0.88 * alpha)
+    r.glow.add_poly_stroke(rp, 2.2 * scale, prim, 0.88 * alpha)
+
+    # 3. Rear Twin Hollow Thruster Shrouds + Energy Nodes
+    for sy in (-17.0, 17.0):
+        nx, ny = _xf([(-24.0, sy)], x, y, angle, scale)[0]
+        r.glow.add_circle_fill(nx, ny, 3.6 * scale, sec, 0.90 * alpha, 6)
+        tx, ty = _xf([(-34.0 - 4.0 * math.sin(time_sec * 16.0), sy)], x, y, angle, scale)[0]
+        r.glow.add_line(nx, ny, tx, ty, 2.8 * scale, prim, 0.72 * alpha)

@@ -12,7 +12,7 @@ from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
 from src.engine.gl_context import GLPipeline
 from src.engine.renderer import Renderer2D
-from src.game.data import DIFFICULTY_TIERS, GACHA_BANNERS, RELICS, SHARD_EXCLUSIVE_SHIPS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, get_active_banner_rotation, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
+from src.game.data import DIFFICULTY_TIERS, EXO_RIG_BLUEPRINT, EXO_RIG_BLUEPRINT_MAP, EXO_RIG_FRAMES, EXO_RIG_SKILL_CHIPS, EXO_RIG_THRUSTERS, EXO_RIG_WINGS, GACHA_BANNERS, RELICS, SHARD_EXCLUSIVE_SHIPS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, get_active_banner_rotation, is_exo_rig_blueprint_complete, is_exo_rig_unlocked, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
 from src.game.net_coop import LocalCoopSession, PvpNetSession
@@ -511,6 +511,73 @@ class StarlockAbyssApp:
             if rel and rid in self.save_data.get("owned_relics", []):
                 self.save_data.setdefault("equipped_relics", {})[rel["slot"]] = rid
                 self.hub.sync_player_from_save()
+                config.write_save_data(self.save_data)
+        elif action == "exo_install_part":
+            pid = str(payload)
+            if is_exo_rig_unlocked(self.save_data) and pid in EXO_RIG_BLUEPRINT_MAP:
+                exo = self.save_data.setdefault("exo_rig", {})
+                inv = exo.setdefault("inventory", {})
+                inst = exo.setdefault("installed", {})
+                need = EXO_RIG_BLUEPRINT_MAP[pid]["need"]
+                take = min(int(inv.get(pid, 0)), max(0, need - int(inst.get(pid, 0))))
+                if take > 0:
+                    inv[pid] = int(inv.get(pid, 0)) - take
+                    inst[pid] = int(inst.get(pid, 0)) + take
+                    self.sound.play("part_weld", 0.90)
+                    config.write_save_data(self.save_data)
+        elif action == "exo_install_all":
+            if is_exo_rig_unlocked(self.save_data):
+                exo = self.save_data.setdefault("exo_rig", {})
+                inv = exo.setdefault("inventory", {})
+                inst = exo.setdefault("installed", {})
+                changed = False
+                for pdef in EXO_RIG_BLUEPRINT:
+                    pid = pdef["id"]
+                    take = min(int(inv.get(pid, 0)), max(0, pdef["need"] - int(inst.get(pid, 0))))
+                    if take > 0:
+                        inv[pid] = int(inv.get(pid, 0)) - take
+                        inst[pid] = int(inst.get(pid, 0)) + take
+                        changed = True
+                if changed:
+                    self.sound.play("part_weld", 0.95)
+                    config.write_save_data(self.save_data)
+        elif action == "exo_finalize":
+            if is_exo_rig_unlocked(self.save_data) and is_exo_rig_blueprint_complete(self.save_data):
+                exo = self.save_data.setdefault("exo_rig", {})
+                exo["finalized"] = True
+                exo["equipped"] = True
+                self.sound.play("level_up", 1.0)
+                config.write_save_data(self.save_data)
+        elif action == "exo_toggle_equip":
+            exo = self.save_data.setdefault("exo_rig", {})
+            if exo.get("finalized"):
+                exo["equipped"] = not bool(exo.get("equipped", False))
+                self.sound.play("refit_scan", 0.85)
+                config.write_save_data(self.save_data)
+        elif action == "exo_set_frame":
+            fid = str(payload)
+            if fid in EXO_RIG_FRAMES:
+                self.save_data.setdefault("exo_rig", {})["frame_id"] = fid
+                self.sound.play("refit_scan", 0.85)
+                config.write_save_data(self.save_data)
+        elif action == "exo_set_wing":
+            wid = str(payload)
+            if wid in EXO_RIG_WINGS:
+                self.save_data.setdefault("exo_rig", {})["wing_id"] = wid
+                self.sound.play("refit_scan", 0.85)
+                config.write_save_data(self.save_data)
+        elif action == "exo_set_thruster":
+            tid = str(payload)
+            if tid in EXO_RIG_THRUSTERS:
+                self.save_data.setdefault("exo_rig", {})["thruster_id"] = tid
+                self.sound.play("refit_scan", 0.85)
+                config.write_save_data(self.save_data)
+        elif action == "exo_set_chip":
+            cid = str(payload)
+            exo = self.save_data.setdefault("exo_rig", {})
+            if cid in EXO_RIG_SKILL_CHIPS and cid in exo.get("owned_chips", []):
+                exo["equipped_chip"] = cid
+                self.sound.play("skill_unlock", 0.85)
                 config.write_save_data(self.save_data)
         elif action == "pick_draft":
             self.world.apply_draft_choice(int(payload))

@@ -115,6 +115,40 @@ def default_save_data() -> dict:
         "hunt_clears": 0,
         "sovereign_shards": 0,
         "difficulty_idx": 0,
+        "exo_rig": {
+            "finalized": False,
+            "equipped": False,
+            "installed": {
+                "alloy_bolts": 0,
+                "gyro_bearings": 0,
+                "reactor_pistons": 0,
+                "aether_wiring": 0,
+                "vector_thrusters": 0,
+                "void_seals": 0,
+                "titanium_scrap": 0,
+                "neural_core": 0,
+                "sovereign_cell": 0,
+                "module_pods": 0,
+            },
+            "inventory": {
+                "alloy_bolts": 0,
+                "gyro_bearings": 0,
+                "reactor_pistons": 0,
+                "aether_wiring": 0,
+                "vector_thrusters": 0,
+                "void_seals": 0,
+                "titanium_scrap": 0,
+                "neural_core": 0,
+                "sovereign_cell": 0,
+                "module_pods": 0,
+            },
+            "pity_kills": 0,
+            "frame_id": "hollow_aegis",
+            "wing_id": "arc_pylons",
+            "thruster_id": "ion_halo",
+            "owned_chips": [],
+            "equipped_chip": None,
+        },
         "profile": {"callsign": "COMMANDER", "emblem": 0},
         "run_history": [],
         "achievements": [],
@@ -191,6 +225,8 @@ def load_save_data() -> dict:
         skins.insert(0, "standard")
     if "wireframe" not in skins:
         skins.insert(1, "wireframe")
+    if not isinstance(merged.get("exo_rig"), dict):
+        merged["exo_rig"] = copy.deepcopy(base["exo_rig"])
     return merged
 
 
