@@ -19,22 +19,51 @@ from src.game.net_coop import LocalCoopSession
 from src.game.world import GameWorld
 
 
-def _apply_window_icon() -> None:
+def _apply_pre_window_icon() -> None:
     if sys.platform == "win32":
         try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StarlockAbyss.Game")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StarlockAbyss.Game.1")
         except Exception:
             pass
     icon_path = Path(__file__).resolve().parent.parent / "assets" / "starlock_abyss_icon.png"
     if icon_path.exists():
         try:
-            icon_surf = pygame.image.load(str(icon_path))
+            icon_surf = pygame.transform.smoothscale(pygame.image.load(str(icon_path)), (64, 64))
             pygame.display.set_icon(icon_surf)
         except Exception:
             pass
 
 
+def _apply_win32_ico() -> None:
+    if sys.platform != "win32":
+        return
+    ico_path = Path(__file__).resolve().parent.parent / "assets" / "starlock_abyss.ico"
+    if not ico_path.exists():
+        return
+    try:
+        hwnd = pygame.display.get_wm_info().get("window")
+        if not hwnd:
+            return
+        user32 = ctypes.windll.user32
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+        h_small = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        h_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 256, 256, LR_LOADFROMFILE)
+        if not h_big:
+            h_big = user32.LoadImageW(None, str(ico_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+        if h_small:
+            user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, h_small)
+        if h_big:
+            user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
+    except Exception:
+        pass
+
+
 def _create_gl_window(width: int, height: int, fullscreen: bool = False) -> pygame.Surface:
+    _apply_pre_window_icon()
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
     pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
@@ -42,7 +71,7 @@ def _create_gl_window(width: int, height: int, fullscreen: bool = False) -> pyga
     flags = pygame.OPENGL | pygame.DOUBLEBUF | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
     surf = pygame.display.set_mode((width, height), flags)
     pygame.display.set_caption(f"{config.TITLE} — {config.SUBTITLE}")
-    _apply_window_icon()
+    _apply_win32_ico()
     return surf
 
 

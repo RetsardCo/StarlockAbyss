@@ -5,7 +5,8 @@ __pycache__/
 .venv/
 venv/
 
-# Local test backups & editor files
+# Local player save & test backups
+save_data.json
 *.testbak
 *.bak
 .vscode/
