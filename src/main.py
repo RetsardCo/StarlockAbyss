@@ -8,7 +8,7 @@ from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
 from src.engine.gl_context import GLPipeline
 from src.engine.renderer import Renderer2D
-from src.game.data import RELICS, SHIPS, SKILL_TREE, part_upgrade_cost, roll_gacha_ship
+from src.game.data import RELICS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, unlock_ship_direct
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
 from src.game.world import GameWorld
@@ -151,6 +151,18 @@ class SableOrreryApp:
             self.hud.gacha_anim_active = False
             self.hud.skill_dragging = False
             self.hub.sync_player_from_save()
+        elif action == "cosmetic_pull":
+            count = int(payload)
+            if self.save_data.get("starlight_cores", 0) >= count:
+                self.save_data["starlight_cores"] -= count
+                c_results = [roll_cosmetic_fabricator(self.save_data) for _ in range(count)]
+                last = c_results[-1]
+                self.hud.last_gacha_result = f"{last['name']} ({'NEW!' if last['is_new'] else 'BONUS'})"
+                self.hud.start_cosmetic_anim(c_results)
+                self.sound.play("gacha_spin", 0.9)
+                if any(r["tier"] == "SSR" for r in c_results):
+                    self.sound.play("gacha_ssr", 0.95)
+                config.write_save_data(self.save_data)
         elif action == "gacha_pull":
             count = int(payload)
             if self.save_data.get("starlight_cores", 0) >= count:
@@ -170,6 +182,48 @@ class SableOrreryApp:
             self.hud.gacha_anim_time = 3.8
         elif action == "gacha_close":
             self.hud.gacha_anim_active = False
+        elif action == "unlock_ship":
+            sid = str(payload)
+            ok, _msg = unlock_ship_direct(self.save_data, sid)
+            if ok:
+                self.save_data["selected_ship"] = sid
+                self.hub.sync_player_from_save()
+                self.sound.play("level_up", 0.9)
+                config.write_save_data(self.save_data)
+        elif action == "toggle_display_ship":
+            sid = str(payload)
+            owned = self.save_data.get("owned_ships", {})
+            if sid in owned:
+                disp = self.save_data.setdefault("display_ships", ["vex_09"])
+                if sid in disp:
+                    if len(disp) > 1:
+                        disp.remove(sid)
+                elif len(disp) < 6:
+                    disp.append(sid)
+                self.hub.sync_player_from_save()
+                self.sound.play("ui_click", 0.7)
+                config.write_save_data(self.save_data)
+        elif action == "hangar_tab":
+            self.hud.hangar_tab = str(payload)
+            self.hud.hangar_page = 0
+        elif action == "hangar_page":
+            self.hud.hangar_page = int(payload)
+        elif action == "set_ship_paint":
+            pid = str(payload)
+            sid = self.save_data.get("selected_ship", "vex_09")
+            if pid in self.save_data.get("unlocked_paints", ["default"]) and pid in SHIP_PAINTS:
+                self.save_data["owned_ships"][sid]["paint"] = pid
+                self.hub.sync_player_from_save()
+                self.sound.play("ui_click", 0.7)
+                config.write_save_data(self.save_data)
+        elif action == "set_ship_skin":
+            sk_id = str(payload)
+            sid = self.save_data.get("selected_ship", "vex_09")
+            if sk_id in self.save_data.get("unlocked_skins", ["standard"]) and sk_id in SHIP_SKINS:
+                self.save_data["owned_ships"][sid]["skin"] = sk_id
+                self.hub.sync_player_from_save()
+                self.sound.play("ui_click", 0.7)
+                config.write_save_data(self.save_data)
         elif action == "select_ship":
             sid = str(payload)
             if sid in self.save_data.get("owned_ships", {}):

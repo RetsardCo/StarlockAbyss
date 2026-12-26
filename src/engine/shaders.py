@@ -76,13 +76,49 @@ void main() {
     float half_w = half_h * u_aspect;
     vec2 world = u_cam_pos + vec2(ndc.x * half_w, ndc.y * half_h);
 
-    // Base deep obsidian space + layered nebula
-    vec2 neb_uv = world * 0.0011 + vec2(u_time * 0.008, -u_time * 0.005);
+    // Nova Drift-inspired deep cosmic space + violet/magenta & coral-gold nebula layers
+    vec2 neb_uv = world * 0.00105 + vec2(u_time * 0.007, -u_time * 0.004);
     float n1 = fbm(neb_uv);
-    float n2 = fbm(neb_uv * 1.9 + vec2(4.2, -2.7));
-    vec3 col = vec3(0.014, 0.022, 0.052);
-    col += vec3(0.035, 0.062, 0.145) * smoothstep(0.32, 0.88, n1) * 0.85;
-    col += vec3(0.125, 0.055, 0.030) * smoothstep(0.45, 0.92, n2) * 0.45;
+    float n2 = fbm(neb_uv * 1.85 + vec2(4.2, -2.7));
+    float n3 = fbm(neb_uv * 2.9 - vec2(1.9, 5.1));
+    vec3 col = vec3(0.022, 0.012, 0.044);
+    col += vec3(0.115, 0.032, 0.165) * smoothstep(0.28, 0.88, n1) * 0.92;
+    col += vec3(0.185, 0.052, 0.095) * smoothstep(0.42, 0.92, n2) * 0.58;
+    col += vec3(0.035, 0.075, 0.165) * smoothstep(0.48, 0.94, n3) * 0.48;
+
+    // Distant procedural glowing coral-rose planet / star with soft atmospheric rim & parallax
+    vec2 p_uv = (ndc * vec2(u_aspect, 1.0)) - vec2(0.62, 0.18) + u_cam_pos * 0.000045;
+    float p_dist = length(p_uv);
+    float p_rad = 0.34;
+    if (p_dist < p_rad * 2.4) {
+        float rim_halo = exp(-max(0.0, p_dist - p_rad * 0.88) * 5.2);
+        col += vec3(0.38, 0.11, 0.14) * rim_halo * 0.52;
+        if (p_dist < p_rad) {
+            vec2 p_local = p_uv / p_rad;
+            float z = sqrt(max(0.001, 1.0 - dot(p_local, p_local)));
+            float surf_n = fbm(p_local * 3.4 + vec2(u_time * 0.012, -u_time * 0.006));
+            float fresnel = pow(1.0 - z, 2.2);
+            float light_dir = clamp(dot(normalize(vec3(p_local, z)), normalize(vec3(-0.45, 0.55, 0.70))), 0.0, 1.0);
+            vec3 p_col = mix(vec3(0.28, 0.07, 0.13), vec3(0.72, 0.28, 0.24), light_dir * 0.75 + surf_n * 0.35);
+            p_col += vec3(0.88, 0.42, 0.32) * fresnel * 0.65;
+            float edge_aa = smoothstep(p_rad, p_rad - 0.012, p_dist);
+            col = mix(col, p_col * 0.58, edge_aa * 0.78);
+        }
+    }
+
+    // Subtle drifting dark foreground-parallax asteroid silhouettes (Nova Drift depth)
+    vec2 ast_uv = world * 0.0022 + vec2(u_time * 0.025, -u_time * 0.018);
+    vec2 ast_id = floor(ast_uv);
+    vec2 ast_gv = fract(ast_uv) - 0.5;
+    float ast_rnd = hash21(ast_id + 19.3);
+    if (ast_rnd > 0.86) {
+        vec2 ast_off = vec2(hash21(ast_id + 3.1), hash21(ast_id + 8.7)) - 0.5;
+        vec2 ad = ast_gv - ast_off * 0.55;
+        float a_ang = atan(ad.y, ad.x) + ast_rnd * 6.28 + u_time * 0.25;
+        float a_rad = 0.055 + 0.03 * hash21(ast_id + 41.2) + 0.014 * sin(a_ang * 5.0 + ast_rnd * 12.0);
+        float a_mask = 1.0 - smoothstep(a_rad - 0.006, a_rad, length(ad));
+        col = mix(col, vec3(0.010, 0.008, 0.022), a_mask * 0.82);
+    }
 
     // Subtle hyperflux cyan atmosphere tint
     col += vec3(0.02, 0.09, 0.14) * u_hyperflux;
@@ -91,9 +127,9 @@ void main() {
     float s1 = star_layer(world * 0.00055 + u_cam_pos * 0.00018, 8.0, 0.72, u_time);
     float s2 = star_layer(world * 0.00095 + u_cam_pos * 0.00010, 11.0, 0.80, u_time * 1.3);
     float s3 = star_layer(world * 0.00160, 14.0, 0.88, u_time * 0.8);
-    col += vec3(0.75, 0.86, 1.05) * s1 * 0.75;
-    col += vec3(1.15, 0.92, 0.70) * s2 * 0.55;
-    col += vec3(0.65, 0.85, 1.15) * s3 * 0.40;
+    col += vec3(0.82, 0.88, 1.08) * s1 * 0.78;
+    col += vec3(1.18, 0.86, 0.72) * s2 * 0.58;
+    col += vec3(0.75, 0.82, 1.18) * s3 * 0.42;
 
     // Interactive gravity-warped tactical arena grid
     vec2 warped = world;

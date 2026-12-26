@@ -64,8 +64,11 @@ def draw_stat_bar(surf: pygame.Surface, x: int, y: int, w: int, h: int, frac: fl
 def draw_ship_preview(
     surf: pygame.Surface, cx: int, cy: int, scale: float, ship_id: str,
     parts: dict[str, int] | None = None, locked: bool = False,
+    paint_id: str = "default", skin_id: str = "standard",
 ) -> None:
-    """Draws a crisp top-down ship silhouette preview (pointing UP) inside UI cards."""
+    """Draws a crisp top-down ship silhouette preview (pointing UP) inside UI cards with paint & skin."""
+    from .data import SHIP_PAINTS
+
     parts = parts or {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1}
     pal = {
         "vex_09": (config.UI_GOLD, config.UI_CYAN),
@@ -74,9 +77,23 @@ def draw_ship_preview(
         "seraph_xii": (config.UI_CYAN, config.UI_VIOLET),
         "solaris_00": (config.UI_GOLD, (255, 248, 220)),
         "umbra_ix": (config.UI_VIOLET, config.UI_CYAN),
+        "dart_02": ((72, 232, 255), (242, 248, 255)),
+        "spark_04": ((96, 205, 255), (255, 224, 92)),
+        "pulse_08": ((255, 128, 72), (255, 220, 118)),
+        "hive_06": ((74, 242, 148), (210, 255, 108)),
+        "mantis_03": ((255, 76, 152), (255, 165, 225)),
+        "orrery_prime": ((255, 212, 92), (98, 238, 255)),
     }
-    trim, core = ((90, 102, 124), (72, 84, 105)) if locked else pal.get(ship_id, (config.UI_GOLD, config.UI_CYAN))
-    hull_fill = (24, 28, 42) if not locked else (18, 21, 30)
+    if locked:
+        trim, core = ((90, 102, 124), (72, 84, 105))
+    else:
+        paint = SHIP_PAINTS.get(paint_id)
+        if paint and paint_id != "default":
+            trim, core = paint["trim_ui"], paint["core_ui"]
+        else:
+            trim, core = pal.get(ship_id, (config.UI_GOLD, config.UI_CYAN))
+    is_wire = (skin_id == "wireframe")
+    hull_fill = (18, 21, 30) if locked else ((14, 18, 30, 80) if is_wire else (24, 28, 42))
 
     def p(lx: float, ly: float) -> tuple[int, int]:
         return (cx + int(ly * scale), cy - int(lx * scale))
@@ -100,46 +117,96 @@ def draw_ship_preview(
         bl = 12 + weap_lv * 2.5
         for side in (-1, 1):
             pts = [p(0, side * 13), p(bl, side * 12), p(bl, side * 15.5), p(-4, side * 16.5)]
-            pygame.draw.polygon(surf, hull_fill, pts)
+            if not is_wire:
+                pygame.draw.polygon(surf, hull_fill, pts)
             pygame.draw.polygon(surf, trim, pts, 2)
+
+    if not locked and skin_id == "valkyrie":
+        for side in (-1, 1):
+            vw = [p(4, side * 13), p(-8, side * 27), p(-16, side * 19), p(-5, side * 10)]
+            pygame.draw.polygon(surf, (*trim[:3], 48), vw)
+            pygame.draw.polygon(surf, core, vw, 2)
+    elif not locked and skin_id == "archivist":
+        pygame.draw.circle(surf, trim, (cx, cy), int(26 * scale), 1)
+        pygame.draw.circle(surf, core, (cx, cy), int(23 * scale), 1)
 
     if ship_id == "vex_09":
         pts = [p(24, 0), p(6, 10), p(-14, 15), p(-17, 6), p(-13, 0), p(-17, -6), p(-14, -15), p(6, -10)]
-        pygame.draw.polygon(surf, hull_fill, pts)
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
         pygame.draw.polygon(surf, trim, pts, 2)
         pygame.draw.circle(surf, trim, (cx, cy), int(21 * scale), 2)
     elif ship_id == "kestrel_iv":
         pts = [p(26, 0), p(8, 6), p(14, 16), p(-14, 18), p(-10, 6), p(-17, 0), p(-10, -6), p(-14, -18), p(14, -16), p(8, -6)]
-        pygame.draw.polygon(surf, hull_fill, pts)
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
         pygame.draw.polygon(surf, trim, pts, 2)
     elif ship_id == "bastion_vii":
         pts = [p(19, 7), p(13, 18), p(-12, 19), p(-19, 10), p(-19, -10), p(-12, -19), p(13, -18), p(19, -7)]
-        pygame.draw.polygon(surf, hull_fill, pts)
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
         pygame.draw.polygon(surf, trim, pts, 2)
     elif ship_id == "seraph_xii":
         pts = [p(24, 0), p(0, 12), p(-18, 0), p(0, -12)]
-        pygame.draw.polygon(surf, hull_fill, pts)
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
         pygame.draw.polygon(surf, trim, pts, 2)
         for side in (-1, 1):
             wg = [p(6, side * 15), p(-4, side * 22), p(-14, side * 16), p(-5, side * 11)]
             pygame.draw.polygon(surf, trim, wg, 2)
     elif ship_id == "solaris_00":
         pts = [p(26, 0), p(8, 9), p(-15, 13), p(-11, 0), p(-15, -13), p(8, -9)]
-        pygame.draw.polygon(surf, hull_fill, pts)
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
         pygame.draw.polygon(surf, trim, pts, 2)
         for side in (-1, 1):
             for ox, oy, wl in [(4, 13, 14), (-4, 17, 17), (-11, 14, 13)]:
                 pygame.draw.polygon(surf, trim, [p(ox + 5, side * oy), p(ox - wl, side * (oy + 7)), p(ox - wl + 4, side * (oy + 1))], 2)
+    elif ship_id == "dart_02":
+        pts = [p(29, 0), p(8, 5), p(-15, 13), p(-10, 4), p(-19, 0), p(-10, -4), p(-15, -13), p(8, -5)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+        for side in (-1, 1):
+            pygame.draw.polygon(surf, core, [p(13, side * 3), p(-6, side * 15), p(-11, side * 10)], 2)
+    elif ship_id == "spark_04":
+        pts = [p(19, 5), p(10, 12), p(-14, 15), p(-17, 7), p(-17, -7), p(-14, -15), p(10, -12), p(19, -5)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+        for side in (-1, 1):
+            pygame.draw.polygon(surf, core, [p(17, side * 5), p(26, side * 8), p(21, side * 12), p(12, side * 9)], 2)
+    elif ship_id == "pulse_08":
+        pts = [p(21, 6), p(12, 16), p(-10, 17), p(-17, 9), p(-14, 0), p(-17, -9), p(-10, -17), p(12, -16), p(21, -6)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+        pygame.draw.circle(surf, core, (cx, cy), int(18 * scale), 1)
+    elif ship_id == "hive_06":
+        pts = [p(math.cos(i * math.tau / 6) * 18, math.sin(i * math.tau / 6) * 18) for i in range(6)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+        for k in range(3):
+            a = k * (math.tau / 3)
+            pygame.draw.circle(surf, core, p(math.cos(a) * 21, math.sin(a) * 21), max(2, int(2.6 * scale)))
+    elif ship_id == "mantis_03":
+        pts = [p(24, 0), p(10, 6), p(21, 17), p(-4, 14), p(-15, 8), p(-11, 0), p(-15, -8), p(-4, -14), p(21, -17), p(10, -6)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+    elif ship_id == "orrery_prime":
+        pts = [p(25, 0), p(10, 9), p(-10, 14), p(-17, 0), p(-10, -14), p(10, -9)]
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
+        pygame.draw.polygon(surf, trim, pts, 2)
+        pygame.draw.circle(surf, trim, (cx, cy), int(21 * scale), 2)
+        pygame.draw.circle(surf, core, p(0, 21), max(2, int(3.0 * scale)))
     else:
         pts = [p(25, 0), p(4, 8), p(-15, 21), p(-10, 6), p(-19, 0), p(-10, -6), p(-15, -21), p(4, -8)]
-        pygame.draw.polygon(surf, hull_fill, pts)
+        if not is_wire: pygame.draw.polygon(surf, hull_fill, pts)
         pygame.draw.polygon(surf, trim, pts, 2)
+
+    if is_wire and not locked:
+        for side in (-1, 1):
+            pygame.draw.lines(surf, trim, False, [p(14, 0), p(4, side * 8), p(-10, side * 11)], 1)
 
     if hull_lv >= 2:
         for side in (-1, 1):
             pygame.draw.polygon(surf, trim, [p(10, side * 10), p(2, side * (15 + hull_lv)), p(-10, side * (14 + hull_lv * 0.7)), p(-5, side * 9)], 2)
 
-    pygame.draw.circle(surf, core, (cx, cy), max(3, int((4.5 + core_lv * 0.5) * scale)))
+    pygame.draw.circle(surf, core, (cx, cy), max(3, int((4.6 + core_lv * 0.5) * scale)))
+    if not locked:
+        pygame.draw.circle(surf, (255, 255, 255), (cx, cy), max(2, int((2.2 + core_lv * 0.2) * scale)))
     if core_lv >= 2:
         pygame.draw.circle(surf, core, (cx, cy), int((9 + core_lv) * scale), 1)
 
@@ -618,13 +685,14 @@ _raw_draw_boss_asset = draw_boss_asset
 def draw_ship_preview(
     surf: pygame.Surface, cx: int, cy: int, scale: float, ship_id: str,
     parts: dict[str, int] | None = None, locked: bool = False,
+    paint_id: str = "default", skin_id: str = "standard",
 ) -> None:
     pdict = parts or {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1}
     pkey = tuple(sorted(pdict.items()))
-    half = max(24, int(34 * scale))
+    half = max(26, int(36 * scale))
     _ssaa_blit(
-        surf, ("ship_prev", round(scale, 2), ship_id, pkey, locked), half, half,
-        lambda hi, hx, hy, s: _raw_draw_ship_preview(hi, hx, hy, scale * s, ship_id, pdict, locked),
+        surf, ("ship_prev", round(scale, 2), ship_id, pkey, locked, paint_id, skin_id), half, half,
+        lambda hi, hx, hy, s: _raw_draw_ship_preview(hi, hx, hy, scale * s, ship_id, pdict, locked, paint_id, skin_id),
         cx, cy, factor=2,
     )
 

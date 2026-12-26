@@ -80,6 +80,8 @@ class Player:
 
     # Meta visuals
     ship_id: str = "vex_09"
+    paint_id: str = "default"
+    skin_id: str = "standard"
     parts: dict[str, int] = field(default_factory=lambda: {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1})
     trail: list[tuple[float, float]] = field(default_factory=list)
 

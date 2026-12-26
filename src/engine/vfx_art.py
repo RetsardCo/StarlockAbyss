@@ -124,7 +124,7 @@ def draw_black_hole_portal(
 
 
 # ===========================================================================
-# 3. 6 PLAYABLE SHIPS + 5 HILL-CLIMB VISUAL PART LAYERS
+# 3. 12 PLAYABLE SHIPS + 5 HILL-CLIMB PART LAYERS + PAINTS & GEOMETRIC SKINS
 # ===========================================================================
 def draw_player_ship(
     r: Renderer2D,
@@ -138,7 +138,11 @@ def draw_player_ship(
     shield_alpha: float = 0.0,
     invuln: bool = False,
     scale: float = 1.0,
+    paint_id: str = "default",
+    skin_id: str = "standard",
 ) -> None:
+    from ..game.data import SHIP_PAINTS
+
     thr_lv = parts.get("thrusters", 1)
     hull_lv = parts.get("hull", 1)
     core_lv = parts.get("core", 1)
@@ -146,27 +150,46 @@ def draw_player_ship(
     coll_lv = parts.get("collector", 1)
 
     themes = {
-        "vex_09":      (config.COL_VEX_HULL, config.COL_VEX_GOLD, config.COL_VEX_CORE),
-        "kestrel_iv":  ((0.20, 0.09, 0.14), (2.40, 0.45, 0.58), (2.50, 1.60, 0.45)),
-        "bastion_vii": ((0.12, 0.19, 0.22), (0.42, 2.15, 1.80), (2.25, 1.70, 0.42)),
-        "seraph_xii":  ((0.16, 0.14, 0.26), (1.35, 1.85, 2.60), (2.25, 0.90, 2.60)),
-        "solaris_00":  ((0.26, 0.22, 0.16), (2.60, 2.10, 0.68), (2.70, 2.50, 1.95)),
-        "umbra_ix":    ((0.11, 0.08, 0.18), (1.80, 0.62, 2.70), (0.62, 2.30, 2.60)),
+        "vex_09":       (config.COL_VEX_HULL, config.COL_VEX_GOLD, config.COL_VEX_CORE),
+        "kestrel_iv":   ((0.20, 0.09, 0.14), (2.40, 0.45, 0.58), (2.50, 1.60, 0.45)),
+        "bastion_vii":  ((0.12, 0.19, 0.22), (0.42, 2.15, 1.80), (2.25, 1.70, 0.42)),
+        "seraph_xii":   ((0.16, 0.14, 0.26), (1.35, 1.85, 2.60), (2.25, 0.90, 2.60)),
+        "solaris_00":   ((0.26, 0.22, 0.16), (2.60, 2.10, 0.68), (2.70, 2.50, 1.95)),
+        "umbra_ix":     ((0.11, 0.08, 0.18), (1.80, 0.62, 2.70), (0.62, 2.30, 2.60)),
+        "dart_02":      ((0.08, 0.15, 0.22), (0.42, 2.45, 2.85), (2.75, 2.85, 2.95)),
+        "spark_04":     ((0.10, 0.14, 0.24), (0.65, 2.20, 2.95), (2.65, 2.40, 0.65)),
+        "pulse_08":     ((0.22, 0.11, 0.08), (2.65, 0.82, 0.45), (2.85, 2.20, 0.85)),
+        "hive_06":      ((0.08, 0.18, 0.13), (0.45, 2.55, 1.35), (1.95, 2.85, 0.65)),
+        "mantis_03":    ((0.19, 0.06, 0.15), (2.75, 0.38, 1.25), (2.85, 0.95, 1.95)),
+        "orrery_prime": ((0.18, 0.15, 0.24), (2.65, 2.05, 0.72), (0.72, 2.45, 2.95)),
     }
     hull_col, trim_col, core_col = themes.get(ship_id, themes["vex_09"])
+    paint = SHIP_PAINTS.get(paint_id)
+    if paint and paint.get("trim_hdr") is not None:
+        hull_col = paint["hull_hdr"]
+        trim_col = paint["trim_hdr"]
+        core_col = paint["core_hdr"]
     alpha = 0.50 if (invuln and int(time_sec * 20) % 2 == 0) else 1.0
+    is_wire = (skin_id == "wireframe")
+    fill_alpha = 0.22 * alpha if is_wire else alpha
 
-    # Flowing chrono-plasma ribbon trail
+    # Flowing plasma ribbon trail with white-hot core
     if trail_pts and len(trail_pts) >= 2:
         n = len(trail_pts)
         for i in range(n - 1):
             frac = (i + 1) / n
-            w = (2.4 + thr_lv * 0.75) * frac * scale
+            w = (2.6 + thr_lv * 0.75) * frac * scale
             r.glow.add_line(
                 trail_pts[i][0], trail_pts[i][1],
                 trail_pts[i + 1][0], trail_pts[i + 1][1],
                 w, core_col if ship_id == "vex_09" else trim_col, 0.62 * frac * alpha,
             )
+            if frac > 0.45:
+                r.glow.add_line(
+                    trail_pts[i][0], trail_pts[i][1],
+                    trail_pts[i + 1][0], trail_pts[i + 1][1],
+                    w * 0.36, (2.9, 2.9, 2.9), 0.52 * frac * alpha,
+                )
 
     # PART 1: THRUSTERS (Lv1 single -> Lv2-3 twin -> Lv4-5 quad afterburners)
     pulse = 0.76 + 0.24 * math.sin(time_sec * 30.0)
@@ -174,9 +197,11 @@ def draw_player_ship(
     nozzles = [0.0] if thr_lv == 1 else ([-7.5, 7.5] if thr_lv <= 3 else [-11.5, -4.5, 4.5, 11.5])
     for ny in nozzles:
         noz = _xf([(-14, ny - 2.6), (-19 - thr_lv * 0.8, ny - 1.8), (-19 - thr_lv * 0.8, ny + 1.8), (-14, ny + 2.6)], x, y, angle, scale)
-        r.solid.add_poly_fill(noz, (0.26, 0.30, 0.40), alpha)
-        flame = _xf([(-18, ny - 2.5), (-18 - flame_len, ny), (-18, ny + 2.5)], x, y, angle, scale)
-        r.glow.add_poly_fill(flame, core_col, 0.90 * alpha)
+        r.solid.add_poly_fill(noz, (0.26, 0.30, 0.40), fill_alpha)
+        flame = _xf([(-18, ny - 2.6), (-18 - flame_len, ny), (-18, ny + 2.6)], x, y, angle, scale)
+        r.glow.add_poly_fill(flame, core_col, 0.92 * alpha)
+        inner_fl = _xf([(-18, ny - 1.2), (-18 - flame_len * 0.58, ny), (-18, ny + 1.2)], x, y, angle, scale)
+        r.glow.add_poly_fill(inner_fl, (2.95, 2.95, 2.95), 0.85 * alpha)
 
     # PART 5: GRAV-COLLECTOR ANTENNAE (Lv2+)
     if coll_lv >= 2:
@@ -192,34 +217,45 @@ def draw_player_ship(
         blen = 14.0 + weap_lv * 2.8
         for side in (-1, 1):
             pod = _xf([(0, side * 14), (blen, side * 13), (blen, side * 16.5), (-4, side * 17.5)], x, y, angle, scale)
-            r.solid.add_poly_fill(pod, hull_col, alpha)
+            r.solid.add_poly_fill(pod, hull_col, fill_alpha)
             r.glow.add_poly_stroke(pod, 1.6 * scale, trim_col, 0.95 * alpha)
             if weap_lv >= 4:
                 mz = _xf([(blen + 2, side * 14.7)], x, y, angle, scale)[0]
                 r.glow.add_circle_fill(mz[0], mz[1], 3.0 * scale, core_col, 0.95 * alpha, 8)
 
-    # BASE CHASSIS SILHOUETTES
+    # SKIN OVERLAY (BACK): VALKYRIE HALO WINGS / ARCHIVIST ASTROLABE
+    if skin_id == "valkyrie":
+        for side in (-1, 1):
+            vw1 = _xf([(4, side * 13), (-8, side * 28), (-16, side * 20), (-5, side * 10)], x, y, angle, scale)
+            r.glow.add_poly_fill(vw1, trim_col, 0.24 * alpha)
+            r.glow.add_poly_stroke(vw1, 1.7 * scale, core_col, 0.92 * alpha)
+    elif skin_id == "archivist":
+        aa = time_sec * 1.4
+        r.glow.add_ring(x, y, 27.5 * scale, 1.8 * scale, trim_col, 0.65 * alpha, 24, aa, aa + 2.4)
+        r.glow.add_ring(x, y, 27.5 * scale, 1.8 * scale, core_col, 0.65 * alpha, 24, aa + math.pi, aa + math.pi + 2.4)
+
+    # BASE CHASSIS SILHOUETTES (ALL 12 SHIPS) + ORIGAMI PLATE SEAMS
     if ship_id == "vex_09":
         hull = _xf([(25, 0), (6, 10), (-14, 15), (-18, 6), (-14, 0), (-18, -6), (-14, -15), (6, -10)], x, y, angle, scale)
-        r.solid.add_poly_fill(hull, hull_col, alpha)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
         r.glow.add_poly_stroke(hull, 2.3 * scale, trim_col, alpha)
         sp = _xf([(22, 0), (-12, 0)], x, y, angle, scale)
-        r.glow_line(sp[0][0], sp[0][1], sp[1][0], sp[1][1], 2.4 * scale, trim_col, alpha)
+        r.glow_line(sp[0][0], sp[0][1], sp[1][0], sp[1][1], 2.2 * scale, trim_col, alpha)
         ha = angle + math.sin(time_sec * 2.2) * 0.25
-        r.glow.add_ring(x, y, 22.0 * scale, 2.6 * scale, trim_col, 0.92 * alpha, 16, ha - 2.35, ha - 0.55)
-        r.glow.add_ring(x, y, 22.0 * scale, 2.6 * scale, trim_col, 0.92 * alpha, 16, ha + 0.55, ha + 2.35)
+        r.glow.add_ring(x, y, 22.0 * scale, 2.5 * scale, trim_col, 0.92 * alpha, 16, ha - 2.35, ha - 0.55)
+        r.glow.add_ring(x, y, 22.0 * scale, 2.5 * scale, trim_col, 0.92 * alpha, 16, ha + 0.55, ha + 2.35)
     elif ship_id == "kestrel_iv":
         hull = _xf([(27, 0), (8, 6), (14, 16), (-14, 19), (-10, 6), (-18, 0), (-10, -6), (-14, -19), (14, -16), (8, -6)], x, y, angle, scale)
-        r.solid.add_poly_fill(hull, hull_col, alpha)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
         r.glow.add_poly_stroke(hull, 2.3 * scale, trim_col, alpha)
     elif ship_id == "bastion_vii":
         hull = _xf([(20, 7), (14, 18), (-12, 20), (-20, 10), (-20, -10), (-12, -20), (14, -18), (20, -7)], x, y, angle, scale)
-        r.solid.add_poly_fill(hull, hull_col, alpha)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
         r.glow.add_poly_stroke(hull, 2.6 * scale, trim_col, alpha)
         r.glow.add_ring(x, y, 24.0 * scale, 3.2 * scale, trim_col, 0.92 * alpha, 14, angle - 0.85, angle + 0.85)
     elif ship_id == "seraph_xii":
         hull = _xf([(24, 0), (0, 13), (-18, 0), (0, -13)], x, y, angle, scale)
-        r.solid.add_poly_fill(hull, hull_col, alpha)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
         r.glow.add_poly_stroke(hull, 2.2 * scale, trim_col, alpha)
         for side in (-1, 1):
             wob = math.sin(time_sec * 4.0 + side) * 2.2
@@ -228,18 +264,69 @@ def draw_player_ship(
             r.glow.add_poly_stroke(wg, 1.8 * scale, core_col, 0.95 * alpha)
     elif ship_id == "solaris_00":
         hull = _xf([(27, 0), (8, 9), (-16, 13), (-12, 0), (-16, -13), (8, -9)], x, y, angle, scale)
-        r.solid.add_poly_fill(hull, hull_col, alpha)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
         r.glow.add_poly_stroke(hull, 2.4 * scale, trim_col, alpha)
         for side in (-1, 1):
             for ox, oy, wl in [(4, 14, 15), (-4, 18, 19), (-11, 15, 14)]:
                 ft = _xf([(ox + 6, side * oy), (ox - wl, side * (oy + 8)), (ox - wl + 5, side * (oy + 1))], x, y, angle, scale)
                 r.glow.add_poly_fill(ft, trim_col, 0.50 * alpha)
                 r.glow.add_poly_stroke(ft, 1.5 * scale, core_col, 0.92 * alpha)
+    elif ship_id == "dart_02":
+        hull = _xf([(30, 0), (8, 5), (-16, 13), (-10, 4), (-20, 0), (-10, -4), (-16, -13), (8, -5)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.2 * scale, trim_col, alpha)
+        for side in (-1, 1):
+            fin = _xf([(14, side * 3), (-6, side * 16), (-12, side * 11)], x, y, angle, scale)
+            r.glow.add_poly_stroke(fin, 1.6 * scale, core_col, 0.88 * alpha)
+    elif ship_id == "spark_04":
+        hull = _xf([(20, 5), (10, 12), (-14, 16), (-18, 7), (-18, -7), (-14, -16), (10, -12), (20, -5)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.2 * scale, trim_col, alpha)
+        for side in (-1, 1):
+            prong = _xf([(18, side * 5), (27, side * 8), (22, side * 12), (12, side * 9)], x, y, angle, scale)
+            r.glow.add_poly_stroke(prong, 2.0 * scale, core_col, 0.95 * alpha)
+    elif ship_id == "pulse_08":
+        hull = _xf([(22, 6), (12, 17), (-10, 18), (-18, 9), (-15, 0), (-18, -9), (-10, -18), (12, -17), (22, -6)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.5 * scale, trim_col, alpha)
+        pr = 18.0 + 3.0 * math.sin(time_sec * 8.0)
+        r.glow.add_ring(x, y, pr * scale, 2.0 * scale, core_col, 0.72 * alpha, 16, angle - 1.1, angle + 1.1)
+    elif ship_id == "hive_06":
+        hull = [(x + math.cos(angle + i * math.tau / 6) * 19.0 * scale, y + math.sin(angle + i * math.tau / 6) * 19.0 * scale) for i in range(6)]
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.4 * scale, trim_col, alpha)
+        for k in range(3):
+            da = time_sec * 2.5 + k * (math.tau / 3)
+            dx, dy = x + math.cos(da) * 23.0 * scale, y + math.sin(da) * 23.0 * scale
+            r.glow.add_circle_fill(dx, dy, 2.8 * scale, core_col, 0.92 * alpha, 6)
+    elif ship_id == "mantis_03":
+        hull = _xf([(25, 0), (10, 6), (22, 18), (-4, 15), (-16, 8), (-12, 0), (-16, -8), (-4, -15), (22, -18), (10, -6)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.3 * scale, trim_col, alpha)
+    elif ship_id == "orrery_prime":
+        hull = _xf([(26, 0), (10, 9), (-10, 14), (-18, 0), (-10, -14), (10, -9)], x, y, angle, scale)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
+        r.glow.add_poly_stroke(hull, 2.4 * scale, trim_col, alpha)
+        oa = time_sec * 2.4
+        r.glow.add_ring(x, y, 22.0 * scale, 2.0 * scale, trim_col, 0.88 * alpha, 20, oa, oa + 2.5)
+        r.glow.add_ring(x, y, 22.0 * scale, 2.0 * scale, core_col, 0.88 * alpha, 20, oa + math.pi, oa + math.pi + 2.5)
+        sx, sy = x + math.cos(-oa * 1.4) * 22.0 * scale, y + math.sin(-oa * 1.4) * 22.0 * scale
+        r.glow.add_circle_fill(sx, sy, 3.4 * scale, (2.95, 2.95, 2.95), 0.95 * alpha, 8)
     else:
         hull = _xf([(26, 0), (4, 8), (-16, 22), (-10, 6), (-20, 0), (-10, -6), (-16, -22), (4, -8)], x, y, angle, scale)
-        r.solid.add_poly_fill(hull, hull_col, alpha)
+        r.solid.add_poly_fill(hull, hull_col, fill_alpha)
         r.glow.add_poly_stroke(hull, 2.3 * scale, trim_col, alpha)
         r.glow.add_ring(x, y, 25.0 * scale, 2.4 * scale, core_col, 0.85 * alpha, 14, angle - 1.1, angle + 1.1)
+
+    # Nova Drift segmented origami inner plate seams (or wireframe lattice trusses)
+    seam_col = trim_col if is_wire else (0.04, 0.05, 0.09)
+    seam_a = 0.72 * alpha if is_wire else 0.78 * alpha
+    for side in (-1, 1):
+        s_pts = _xf([(14, 0), (4, side * 8), (-10, side * 11)], x, y, angle, scale)
+        if is_wire:
+            r.glow.add_poly_stroke(s_pts, 1.3 * scale, seam_col, seam_a, closed=False)
+        else:
+            r.solid.add_poly_stroke(s_pts, 1.4 * scale, seam_col, seam_a, closed=False)
 
     # PART 2: HULL PLATING (Lv2+)
     if hull_lv >= 2:
@@ -250,8 +337,9 @@ def draw_player_ship(
         pr = _xf([(28, 0), (19, 6), (22, 0), (19, -6)], x, y, angle, scale)
         r.glow.add_poly_fill(pr, trim_col, 0.88 * alpha)
 
-    # PART 3: CORE REACTOR (Lv2+ rotating gyro-rings)
-    r.glow.add_circle_fill(x, y, (4.8 + core_lv * 0.45) * scale, core_col, 0.96 * alpha, 14)
+    # PART 3: CORE REACTOR (Saturated halo + Nova Drift white-hot incandescent core!)
+    r.glow.add_circle_fill(x, y, (5.2 + core_lv * 0.45) * scale, core_col, 0.94 * alpha, 14)
+    r.glow.add_circle_fill(x, y, (2.6 + core_lv * 0.22) * scale, (2.95, 2.95, 2.95), 0.98 * alpha, 10)
     if core_lv >= 2:
         ra = time_sec * 3.4
         r.glow.add_ring(x, y, (9.0 + core_lv * 0.9) * scale, 1.8 * scale, core_col, 0.88 * alpha, 10, ra, ra + 2.2)
@@ -422,52 +510,80 @@ def draw_boss(
     r: Renderer2D, x: float, y: float, angle: float, radius: float,
     boss_id: str, phase: int, time_sec: float, hit_flash: float = 0.0, counter_stance: str = "",
 ) -> None:
-    white = (2.9, 2.9, 2.9)
+    white = (2.95, 2.95, 2.95)
     dark = (0.10, 0.07, 0.14)
+    seam = (0.04, 0.02, 0.08)
     if boss_id == "helios_warden":
         accent = white if hit_flash > 0 else ((2.65, 0.82, 0.22) if phase == 1 else (2.80, 0.28, 0.35))
+        plate_col = (0.28, 0.12, 0.14) if phase == 1 else (0.34, 0.08, 0.16)
         pts = [(x + math.cos(time_sec * 0.55 + i * math.tau / 16) * radius * (1.12 if i % 2 == 0 else 0.78),
                 y + math.sin(time_sec * 0.55 + i * math.tau / 16) * radius * (1.12 if i % 2 == 0 else 0.78)) for i in range(16)]
         r.solid.add_poly_fill(pts, dark, 0.96)
+        # Segmented origami armor plates with crisp dark seams
+        for k in range(8):
+            pa = time_sec * 0.55 + k * (math.tau / 8)
+            pl = _xf([(radius * 0.98, 0), (radius * 0.62, 13), (radius * 0.34, 6), (radius * 0.34, -6), (radius * 0.62, -13)], x, y, pa)
+            r.solid.add_poly_fill(pl, plate_col, 0.92)
+            r.solid.add_poly_stroke(pl, 1.8, seam, 0.95)
         r.glow.add_poly_stroke(pts, 3.2, accent, 1.0)
         r.glow.add_ring(x, y, radius * 0.58, 3.0, (2.65, 1.85, 0.45), 0.92, 24)
         r.glow.add_circle_fill(x, y, radius * 0.28, config.COL_ENEMY_CORE, 0.98, 16)
+        r.glow.add_circle_fill(x, y, radius * 0.14, white, 0.98, 12)
     elif boss_id == "cryo_matriarch":
         accent = white if hit_flash > 0 else ((0.55, 1.95, 2.65) if phase == 1 else (2.45, 0.35, 1.45))
+        plate_col = (0.12, 0.22, 0.32) if phase == 1 else (0.26, 0.10, 0.28)
         for k in range(6):
-            pt = _xf([(radius * 1.25, 0), (radius * 0.55, 14), (0, 0), (radius * 0.55, -14)], x, y, time_sec * 0.45 + k * math.tau / 6)
-            r.solid.add_poly_fill(pt, dark, 0.94)
+            pa = time_sec * 0.45 + k * math.tau / 6
+            pt = _xf([(radius * 1.25, 0), (radius * 0.55, 14), (0, 0), (radius * 0.55, -14)], x, y, pa)
+            r.solid.add_poly_fill(pt, plate_col, 0.94)
+            r.solid.add_line(x, y, x + math.cos(pa) * radius * 1.15, y + math.sin(pa) * radius * 1.15, 2.0, seam, 0.92)
             r.glow.add_poly_stroke(pt, 2.8, accent, 1.0)
         r.glow.add_ring(x, y, radius * 0.65, 2.8, accent, 0.9, 6)
         r.glow.add_circle_fill(x, y, radius * 0.26, config.COL_ENEMY_CORE, 1.0, 14)
+        r.glow.add_circle_fill(x, y, radius * 0.13, white, 1.0, 10)
     elif boss_id == "kronos_titan":
         accent = white if hit_flash > 0 else ((2.65, 2.05, 0.42) if phase == 1 else (2.75, 0.65, 0.25))
         r.solid.add_circle_fill(x, y, radius * 0.86, dark, 0.97, 24)
+        for k in range(6):
+            pa = time_sec * 0.35 + k * (math.tau / 6)
+            pl = _xf([(radius * 0.82, 0), (radius * 0.56, 15), (radius * 0.32, 0), (radius * 0.56, -15)], x, y, pa)
+            r.solid.add_poly_fill(pl, (0.26, 0.20, 0.10), 0.88)
+            r.solid.add_poly_stroke(pl, 1.8, seam, 0.95)
         r.glow.add_ring(x, y, radius * 0.92, 3.6, accent, 1.0, 24)
         r.glow.add_ring(x, y, radius * 0.56, 2.4, accent, 0.85, 12)
         for k in range(12):
             ca = time_sec * 0.35 + k * (math.tau / 12)
             r.glow.add_line(x + math.cos(ca) * radius * 0.72, y + math.sin(ca) * radius * 0.72,
                             x + math.cos(ca) * radius * 1.14, y + math.sin(ca) * radius * 1.14, 3.2, accent, 0.92)
-        # Sweeping chrono-hands
+        # Sweeping chrono-hands with white-hot core
         h1, h2 = time_sec * 1.4, -time_sec * 2.8
         r.glow.add_line(x, y, x + math.cos(h1) * radius * 0.84, y + math.sin(h1) * radius * 0.84, 4.5, (2.9, 2.5, 1.2), 1.0)
         r.glow.add_line(x, y, x + math.cos(h2) * radius * 0.62, y + math.sin(h2) * radius * 0.62, 3.2, config.COL_ENEMY_CORE, 1.0)
+        r.glow.add_circle_fill(x, y, radius * 0.14, white, 1.0, 10)
     elif boss_id == "seraph_sovereign":
         accent = white if hit_flash > 0 else ((0.72, 2.45, 2.75) if phase == 1 else (2.65, 0.45, 2.45))
+        plate_col = (0.14, 0.22, 0.30) if phase == 1 else (0.28, 0.10, 0.28)
         for k in range(6):
             wa = angle + (k - 2.5) * 0.52 + math.sin(time_sec * 4.5 + k) * 0.08
             wing = _xf([(radius * 1.38, 0), (radius * 0.65, 11), (radius * 0.15, 0), (radius * 0.65, -11)], x, y, wa)
-            r.solid.add_poly_fill(wing, dark, 0.94)
+            r.solid.add_poly_fill(wing, plate_col, 0.94)
+            r.solid.add_poly_stroke(wing, 1.6, seam, 0.90)
             r.glow.add_poly_stroke(wing, 2.6, accent, 1.0)
         r.glow.add_ring(x, y, radius * 0.46, 3.4, (2.75, 2.35, 0.85), 0.98, 20)
         r.glow.add_circle_fill(x, y, radius * 0.24, config.COL_ENEMY_CORE, 1.0, 14)
+        r.glow.add_circle_fill(x, y, radius * 0.12, white, 1.0, 10)
     else:
         accent = white if hit_flash > 0 else ((2.45, 1.85, 0.45) if phase == 1 else (2.75, 0.25, 0.68))
         r.solid.add_circle_fill(x, y, radius * 0.85, dark, 0.97, 24)
+        for k in range(8):
+            pa = time_sec * 0.4 + k * (math.tau / 8)
+            pl = _xf([(radius * 0.82, 0), (radius * 0.52, 12), (radius * 0.28, 0), (radius * 0.52, -12)], x, y, pa)
+            r.solid.add_poly_fill(pl, (0.26, 0.12, 0.24), 0.86)
+            r.solid.add_poly_stroke(pl, 1.6, seam, 0.92)
         r.glow.add_ring(x, y, radius * 0.88, 3.5, accent, 1.0, 24)
         r.glow.add_ring(x, y, radius * 1.18, 3.6, accent, 0.95, 18, time_sec * 1.1, time_sec * 1.1 + 2.4)
         r.glow.add_ring(x, y, radius * 1.18, 3.6, accent, 0.95, 18, time_sec * 1.1 + math.pi, time_sec * 1.1 + math.pi + 2.4)
+        r.glow.add_circle_fill(x, y, radius * 0.14, white, 1.0, 10)
         eye = _xf([(radius * 0.48, 0), (0, radius * 0.26), (-radius * 0.48, 0), (0, -radius * 0.26)], x, y, angle)
         r.glow.add_poly_fill(eye, (2.6, 0.25, 0.45), 0.92)
         r.glow.add_circle_fill(x, y, radius * 0.16, config.COL_ENEMY_CORE, 1.0, 12)

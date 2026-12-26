@@ -15,12 +15,17 @@ from src.game.data import (
     EVOLUTIONS,
     GACHA_PITY_SR,
     GACHA_PITY_SSR,
+    PAINT_ORDER,
     RELICS,
     SECTORS,
     SHIP_ORDER,
+    SHIP_PAINTS,
     SHIP_PARTS,
+    SHIP_SKINS,
     SHIPS,
     SKILL_TREE,
+    SKIN_ORDER,
+    WINGMATE_ROLE_BONUSES,
     compute_meta_bonuses,
     part_upgrade_cost,
 )
@@ -56,10 +61,14 @@ class HUD:
         self.relic_tab: str = "all"  # all | core | tactical | aux
         self.relic_scroll: int = 0
 
-        # Animated Gacha Pull Panel state
+        # Animated Fabricator Reveal state (Cosmetics: Paints & Skins, or legacy Ship pulls)
         self.gacha_anim_active: bool = False
         self.gacha_anim_time: float = 0.0
+        self.gacha_mode: str = "cosmetic"  # 'cosmetic' | 'ship'
         self.gacha_results: list[tuple[str, bool, str]] = []  # (ship_id, is_new, tier)
+        self.cosmetic_results: list[dict] = []
+        self.hangar_tab: str = "all"  # 'all' | 'display'
+        self.hangar_page: int = 0
         self.warp_page: int = 0
         self.warp_selected_sector: int = 0
         self.ascension_heat: int = 0
@@ -105,9 +114,16 @@ class HUD:
         return None
 
     def start_gacha_anim(self, results: list[tuple[str, bool, str]]) -> None:
+        self.gacha_mode = "ship"
         self.gacha_anim_active = True
         self.gacha_anim_time = 0.0
         self.gacha_results = results
+
+    def start_cosmetic_anim(self, results: list[dict]) -> None:
+        self.gacha_mode = "cosmetic"
+        self.gacha_anim_active = True
+        self.gacha_anim_time = 0.0
+        self.cosmetic_results = results
 
     def step_animations(self, dt: float) -> None:
         if self.gacha_anim_active:
@@ -386,8 +402,11 @@ class HUD:
         bg.fill((5, 8, 18, 244))
         self.surface.blit(bg, (0, 0))
 
-        tier_rank = {"R": 1, "SR": 2, "SSR": 3}
-        best_tier = max((r[2] for r in self.gacha_results), key=lambda x: tier_rank.get(x, 1), default="R")
+        tier_rank = {"BASE": 0, "R": 1, "SR": 2, "SSR": 3}
+        if self.gacha_mode == "cosmetic":
+            best_tier = max((r.get("tier", "R") for r in self.cosmetic_results), key=lambda x: tier_rank.get(x, 1), default="R")
+        else:
+            best_tier = max((r[2] for r in self.gacha_results), key=lambda x: tier_rank.get(x, 1), default="R")
         tcol = config.UI_GOLD if best_tier == "SSR" else (config.UI_VIOLET if best_tier == "SR" else config.UI_CYAN)
 
         # Phase 1: 3-Ring Counter-Rotating Astrolabe Convergence (0.0s -> 1.35s)
@@ -396,12 +415,10 @@ class HUD:
             ease = prog * prog * (3.0 - 2.0 * prog)
             fx = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
 
-            # Soft alpha-blended cosmic core bloom
             for gr, ga in ((230, 18), (150, 34), (92, 62), (48, 120)):
                 rr = max(8, int(gr * (0.45 + ease * 0.85)))
                 pygame.draw.circle(fx, (*tcol[:3], ga), (cx, cy), rr)
 
-            # Converging starlight filaments
             rot = t * (3.2 + ease * 11.0)
             for k in range(16):
                 a = rot * 0.35 + k * (math.tau / 16)
@@ -411,19 +428,18 @@ class HUD:
                 x1, y1 = cx + int(math.cos(a) * r_in), cy + int(math.sin(a) * r_in)
                 pygame.draw.line(fx, (*tcol[:3], 175), (x0, y0), (x1, y1), 3 if (k % 2 == 0 and best_tier == "SSR") else 2)
 
-            # 3 Counter-rotating geometric astrolabe rings
             for sides, base_r, spd_mul, w_px in ((8, 195, 1.0, 2), (6, 138, -1.6, 3), (3, 84, 2.4, 2)):
                 rad = max(24, int(base_r * (1.0 - ease * 0.42)))
                 ang0 = rot * spd_mul
                 pts = [(cx + int(math.cos(ang0 + i * math.tau / sides) * rad), cy + int(math.sin(ang0 + i * math.tau / sides) * rad)) for i in range(sides)]
                 pygame.draw.polygon(fx, (*tcol[:3], 225), pts, w_px)
 
-            # Incandescent white singularity core
             core_r = int(14 + ease * 40)
             pygame.draw.circle(fx, (255, 255, 255, 255), (cx, cy), core_r)
             self.surface.blit(fx, (0, 0))
 
-            lbl = self.f_h1.render("FABRICATING CHASSIS...", True, tcol)
+            lbl_txt = "SYNTHESIZING COSMETIC..." if self.gacha_mode == "cosmetic" else "FABRICATING CHASSIS..."
+            lbl = self.f_h1.render(lbl_txt, True, tcol)
             self.surface.blit(lbl, lbl.get_rect(center=(cx, cy + 205)))
             self._button(pygame.Rect(self.width - 134, self.height - 62, 106, 34), "SKIP", "gacha_skip", None, config.UI_MUTED, mouse_pos)
             return
@@ -441,161 +457,259 @@ class HUD:
             self._button(pygame.Rect(self.width - 134, self.height - 62, 106, 34), "SKIP", "gacha_skip", None, config.UI_MUTED, mouse_pos)
             return
 
-        # Phase 3: Smooth Staggered Ease-Out Card Reveal with Rarity Halos!
-        hdr = self.f_cut.render(f"{best_tier} CHASSIS ACQUIRED!" if best_tier == "SSR" else "FABRICATION COMPLETE", True, tcol)
-        self.surface.blit(hdr, hdr.get_rect(center=(cx, cy - 212)))
+        # Phase 3: Smooth Staggered Ease-Out Card Reveal
+        tier_cols = {"BASE": config.UI_CYAN, "R": config.UI_CYAN, "SR": config.UI_VIOLET, "SSR": config.UI_GOLD}
+        if self.gacha_mode == "cosmetic":
+            hdr = self.f_cut.render("COSMETIC SYNTHESIS COMPLETE", True, tcol)
+            self.surface.blit(hdr, hdr.get_rect(center=(cx, cy - 212)))
+            cnt = len(self.cosmetic_results)
+            cw = 220 if cnt > 1 else 320
+            ch = 306 if cnt > 1 else 334
+            gap = 16
+            tot_w = cnt * cw + (cnt - 1) * gap
+            sx = cx - tot_w // 2
+            active_sid = save_data.get("selected_ship", "vex_09")
+            active_parts = save_data.get("owned_ships", {}).get(active_sid, {}).get("parts")
+            for idx, item in enumerate(self.cosmetic_results):
+                ccol = item.get("col", tier_cols.get(item.get("tier", "R"), config.UI_CYAN))
+                raw_t = max(0.0, min(1.0, (t - 1.70 - idx * 0.14) / 0.32))
+                if raw_t <= 0.0:
+                    continue
+                ease_out = 1.0 - (1.0 - raw_t) ** 3
+                y_off = int((1.0 - ease_out) * 52)
+                card_x = sx + idx * (cw + gap)
+                card_y = cy - ch // 2 + y_off
+                pad = 14
+                csurf = pygame.Surface((cw + pad * 2, ch + pad * 2), pygame.SRCALPHA)
+                local_r = pygame.Rect(pad, pad, cw, ch)
+                pygame.draw.rect(csurf, (*ccol[:3], 38), local_r.inflate(10, 10), border_radius=16)
+                pygame.draw.rect(csurf, (14, 18, 34, 248), local_r, border_radius=12)
+                pygame.draw.rect(csurf, ccol, local_r, 2, border_radius=12)
 
-        cnt = len(self.gacha_results)
-        cw = 202 if cnt > 1 else 300
-        ch = 296 if cnt > 1 else 330
-        gap = 16
-        tot_w = cnt * cw + (cnt - 1) * gap
-        sx = cx - tot_w // 2
-        tier_cols = {"R": config.UI_CYAN, "SR": config.UI_VIOLET, "SSR": config.UI_GOLD}
+                kind_lbl = "NEON PAINT" if item["kind"] == "paint" else ("CHASSIS SKIN" if item["kind"] == "skin" else "SALVAGE BONUS")
+                badge = pygame.Rect(local_r.centerx - 58, local_r.y + 14, 116, 22)
+                pygame.draw.rect(csurf, ccol, badge, border_radius=6)
+                bt = self.f_small.render(kind_lbl, True, (10, 14, 24))
+                csurf.blit(bt, bt.get_rect(center=badge.center))
 
-        for idx, (sid, is_new, tier) in enumerate(self.gacha_results):
-            ship = SHIPS[sid]
-            ccol = tier_cols[tier]
-            raw_t = max(0.0, min(1.0, (t - 1.70 - idx * 0.14) / 0.32))
-            if raw_t <= 0.0:
-                continue
-            # Cubic ease-out
-            ease_out = 1.0 - (1.0 - raw_t) ** 3
-            y_off = int((1.0 - ease_out) * 52)
-            card_x = sx + idx * (cw + gap)
-            card_y = cy - ch // 2 + y_off
+                pygame.draw.circle(csurf, (*ccol[:3], 34), (local_r.centerx, local_r.y + 130), 60)
+                pygame.draw.circle(csurf, (*ccol[:3], 95), (local_r.centerx, local_r.y + 130), 60, 1)
+                prev_paint = item["id"] if item["kind"] == "paint" else save_data.get("owned_ships", {}).get(active_sid, {}).get("paint", "default")
+                prev_skin = item["id"] if item["kind"] == "skin" else save_data.get("owned_ships", {}).get(active_sid, {}).get("skin", "standard")
+                icons.draw_ship_preview(csurf, local_r.centerx, local_r.y + 130, 1.95 if cnt == 1 else 1.55, active_sid, active_parts, paint_id=prev_paint, skin_id=prev_skin)
 
-            # Render each card onto its own alpha-blended surface for crisp fade-in + rarity aura
-            pad = 14
-            csurf = pygame.Surface((cw + pad * 2, ch + pad * 2), pygame.SRCALPHA)
-            local_r = pygame.Rect(pad, pad, cw, ch)
-            # Outer rarity glow halo
-            pygame.draw.rect(csurf, (*ccol[:3], 42 if tier == "SSR" else 24), local_r.inflate(10, 10), border_radius=16)
-            pygame.draw.rect(csurf, (14, 18, 34, 248), local_r, border_radius=12)
-            pygame.draw.rect(csurf, ccol, local_r, 2, border_radius=12)
-
-            # Rarity pill
-            badge = pygame.Rect(local_r.centerx - 32, local_r.y + 14, 64, 22)
-            pygame.draw.rect(csurf, ccol, badge, border_radius=6)
-            bt = self.f_small.render(tier, True, (10, 14, 24))
-            csurf.blit(bt, bt.get_rect(center=badge.center))
-
-            # Subtle circular stage glow behind the HD ship preview
-            pygame.draw.circle(csurf, (*ccol[:3], 34), (local_r.centerx, local_r.y + 124), 56)
-            pygame.draw.circle(csurf, (*ccol[:3], 95), (local_r.centerx, local_r.y + 124), 56, 1)
-            parts = save_data.get("owned_ships", {}).get(sid, {}).get("parts")
-            icons.draw_ship_preview(csurf, local_r.centerx, local_r.y + 124, 1.90 if cnt == 1 else 1.48, sid, parts)
-
-            nm = self.f_h2.render(ship["short"], True, config.UI_TEXT)
-            csurf.blit(nm, nm.get_rect(center=(local_r.centerx, local_r.y + 206)))
-
-            stars = save_data.get("owned_ships", {}).get(sid, {}).get("stars", 1)
-            for si in range(5):
-                icons.draw_star5(csurf, local_r.centerx - 34 + si * 17, local_r.y + 234, 6, config.UI_GOLD if si < stars else (50, 60, 82), filled=(si < stars))
-
-            tag_txt = "NEW CHASSIS!" if is_new else "STAR UP!"
-            tg = self.f_bold.render(tag_txt, True, config.UI_MINT if is_new else config.UI_GOLD)
-            csurf.blit(tg, tg.get_rect(center=(local_r.centerx, local_r.bottom - 26)))
-
-            csurf.set_alpha(int(255 * ease_out))
-            self.surface.blit(csurf, (card_x - pad, card_y - pad))
+                nm = self.f_h2.render(item["name"], True, config.UI_TEXT)
+                csurf.blit(nm, nm.get_rect(center=(local_r.centerx, local_r.y + 220)))
+                sub = "EQUIP IN ENGINEERING FOUNDRY" if item["is_new"] else "ALL COSMETICS OWNED — BONUS GRANTED"
+                sb = self.f_small.render(sub, True, config.UI_MINT if item["is_new"] else config.UI_GOLD)
+                csurf.blit(sb, sb.get_rect(center=(local_r.centerx, local_r.bottom - 28)))
+                csurf.set_alpha(int(255 * ease_out))
+                self.surface.blit(csurf, (card_x - pad, card_y - pad))
+        else:
+            hdr = self.f_cut.render(f"{best_tier} CHASSIS ACQUIRED!" if best_tier == "SSR" else "FABRICATION COMPLETE", True, tcol)
+            self.surface.blit(hdr, hdr.get_rect(center=(cx, cy - 212)))
+            cnt = len(self.gacha_results)
+            cw = 202 if cnt > 1 else 300
+            ch = 296 if cnt > 1 else 330
+            gap = 16
+            tot_w = cnt * cw + (cnt - 1) * gap
+            sx = cx - tot_w // 2
+            for idx, (sid, is_new, tier) in enumerate(self.gacha_results):
+                ship = SHIPS[sid]
+                ccol = tier_cols.get(tier, config.UI_CYAN)
+                raw_t = max(0.0, min(1.0, (t - 1.70 - idx * 0.14) / 0.32))
+                if raw_t <= 0.0:
+                    continue
+                ease_out = 1.0 - (1.0 - raw_t) ** 3
+                y_off = int((1.0 - ease_out) * 52)
+                card_x = sx + idx * (cw + gap)
+                card_y = cy - ch // 2 + y_off
+                pad = 14
+                csurf = pygame.Surface((cw + pad * 2, ch + pad * 2), pygame.SRCALPHA)
+                local_r = pygame.Rect(pad, pad, cw, ch)
+                pygame.draw.rect(csurf, (*ccol[:3], 42 if tier == "SSR" else 24), local_r.inflate(10, 10), border_radius=16)
+                pygame.draw.rect(csurf, (14, 18, 34, 248), local_r, border_radius=12)
+                pygame.draw.rect(csurf, ccol, local_r, 2, border_radius=12)
+                badge = pygame.Rect(local_r.centerx - 32, local_r.y + 14, 64, 22)
+                pygame.draw.rect(csurf, ccol, badge, border_radius=6)
+                bt = self.f_small.render(tier, True, (10, 14, 24))
+                csurf.blit(bt, bt.get_rect(center=badge.center))
+                pygame.draw.circle(csurf, (*ccol[:3], 34), (local_r.centerx, local_r.y + 124), 56)
+                pygame.draw.circle(csurf, (*ccol[:3], 95), (local_r.centerx, local_r.y + 124), 56, 1)
+                sdata = save_data.get("owned_ships", {}).get(sid, {})
+                icons.draw_ship_preview(csurf, local_r.centerx, local_r.y + 124, 1.90 if cnt == 1 else 1.48, sid, sdata.get("parts"), paint_id=sdata.get("paint", "default"), skin_id=sdata.get("skin", "standard"))
+                nm = self.f_h2.render(ship["short"], True, config.UI_TEXT)
+                csurf.blit(nm, nm.get_rect(center=(local_r.centerx, local_r.y + 206)))
+                stars = sdata.get("stars", 1)
+                for si in range(5):
+                    icons.draw_star5(csurf, local_r.centerx - 34 + si * 17, local_r.y + 234, 6, config.UI_GOLD if si < stars else (50, 60, 82), filled=(si < stars))
+                tag_txt = "NEW CHASSIS!" if is_new else "STAR UP!"
+                tg = self.f_bold.render(tag_txt, True, config.UI_MINT if is_new else config.UI_GOLD)
+                csurf.blit(tg, tg.get_rect(center=(local_r.centerx, local_r.bottom - 26)))
+                csurf.set_alpha(int(255 * ease_out))
+                self.surface.blit(csurf, (card_x - pad, card_y - pad))
 
         self._button(pygame.Rect(cx - 110, cy + 194, 220, 42), "CONTINUE", "gacha_close", None, tcol, mouse_pos)
 
     def _draw_hangar(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
-        rect = self._modal_frame("HANGAR FABRICATOR", "hangar", config.UI_GOLD, save_data, mouse_pos)
-
-        g_rect = pygame.Rect(rect.x + 22, rect.y + 72, rect.w - 44, 64)
-        self._panel(g_rect, border_col=config.UI_VIOLET, fill=(18, 16, 36, 238), radius=10)
-        self.surface.blit(self.f_h2.render("CHASSIS GACHA  (SSR 3.5%  |  SR 18%)", True, config.UI_VIOLET), (g_rect.x + 18, g_rect.y + 10))
-        p_sr = save_data.get("gacha_pity_sr", 0)
-        p_ssr = save_data.get("gacha_pity_ssr", 0)
-        pity_txt = f"SR PITY {p_sr}/{GACHA_PITY_SR}   |   SSR PITY {p_ssr}/{GACHA_PITY_SSR}"
-        if self.last_gacha_result:
-            pity_txt += f"   |   LAST: {self.last_gacha_result}"
-        self.surface.blit(self.f_small.render(pity_txt, True, config.UI_GOLD if self.last_gacha_result else config.UI_MUTED), (g_rect.x + 18, g_rect.y + 38))
-
-        cores = save_data.get("starlight_cores", 0)
-        self._button(pygame.Rect(g_rect.right - 266, g_rect.y + 14, 122, 36), "1x PULL (1)", "gacha_pull", 1, config.UI_VIOLET, mouse_pos, disabled=(cores < 1))
-        self._button(pygame.Rect(g_rect.right - 134, g_rect.y + 14, 122, 36), "5x PULL (5)", "gacha_pull", 5, config.UI_GOLD, mouse_pos, disabled=(cores < 5))
-
+        rect = self._modal_frame("FLEET HANGAR & 6-BAY SQUADRON", "hangar", config.UI_GOLD, save_data, mouse_pos)
         owned = save_data.get("owned_ships", {})
         sel = save_data.get("selected_ship", "vex_09")
-        gap = 14
+        disp = [s for s in save_data.get("display_ships", []) if s in owned][:6]
+        aeth = save_data.get("aetherium", 0)
+        cores = save_data.get("starlight_cores", 0)
+        bon = compute_meta_bonuses(save_data)
+
+        # Top Bar: Cosmetic Fabricator (Starlight Cores -> Neon Paints & Skins, Zero P2W!) + Wingmate Links
+        g_rect = pygame.Rect(rect.x + 22, rect.y + 66, rect.w - 44, 58)
+        self._panel(g_rect, border_col=config.UI_VIOLET, fill=(18, 16, 36, 238), radius=10)
+        up_cnt = len(save_data.get("unlocked_paints", []))
+        us_cnt = len(save_data.get("unlocked_skins", []))
+        self.surface.blit(self.f_bold.render(f"COSMETIC FABRICATOR  |  PAINTS {up_cnt}/{len(PAINT_ORDER)}   SKINS {us_cnt}/{len(SKIN_ORDER)}", True, config.UI_VIOLET), (g_rect.x + 16, g_rect.y + 8))
+        w_links = bon.get("wingmate_summary", [])
+        wing_txt = "WINGMATE LINKS: " + ("  |  ".join(f"{n} {b}" for n, b in w_links[:3]) if w_links else "Pin up to 6 ships to gain passive Squadron Link bonuses!")
+        self.surface.blit(self.f_small.render(wing_txt, True, config.UI_MINT if w_links else config.UI_MUTED), (g_rect.x + 16, g_rect.y + 32))
+        self._button(pygame.Rect(g_rect.right - 208, g_rect.y + 12, 192, 34), "SYNTH COSMETIC (1 CORE)", "cosmetic_pull", 1, config.UI_VIOLET, mouse_pos, disabled=(cores < 1))
+
+        # Filter Tabs: ALL FLEET (12) | 6-BAY DISPLAY (X/6) + Page 1/2
+        tab_y = g_rect.bottom + 8
+        self._button(pygame.Rect(rect.x + 22, tab_y, 178, 28), f"ALL FLEET ({len(owned)}/{len(SHIP_ORDER)})", "hangar_tab", "all", config.UI_GOLD if self.hangar_tab == "all" else config.UI_MUTED, mouse_pos)
+        self._button(pygame.Rect(rect.x + 208, tab_y, 196, 28), f"6-BAY DISPLAY ({len(disp)}/6)", "hangar_tab", "display", config.UI_MINT if self.hangar_tab == "display" else config.UI_MUTED, mouse_pos)
+
+        if self.hangar_tab == "display":
+            ship_list = disp
+        else:
+            page_idx = max(0, min(1, self.hangar_page))
+            self._button(pygame.Rect(rect.right - 224, tab_y, 96, 28), "PAGE 1 (1-6)", "hangar_page", 0, config.UI_CYAN if page_idx == 0 else config.UI_MUTED, mouse_pos)
+            self._button(pygame.Rect(rect.right - 120, tab_y, 98, 28), "PAGE 2 (7-12)", "hangar_page", 1, config.UI_CYAN if page_idx == 1 else config.UI_MUTED, mouse_pos)
+            ship_list = SHIP_ORDER[page_idx * 6 : page_idx * 6 + 6]
+
+        gap = 12
         cw = (rect.w - 44 - gap * 2) // 3
-        ch = 216
+        ch = 200
         tier_cols = {"R": config.UI_CYAN, "SR": config.UI_VIOLET, "SSR": config.UI_GOLD}
 
-        for idx, sid in enumerate(SHIP_ORDER):
+        for idx, sid in enumerate(ship_list):
             ship = SHIPS[sid]
             cx = rect.x + 22 + (idx % 3) * (cw + gap)
-            cy = g_rect.bottom + 14 + (idx // 3) * (ch + gap)
+            cy = tab_y + 36 + (idx // 3) * (ch + gap)
             card = pygame.Rect(cx, cy, cw, ch)
 
             is_owned = sid in owned
             is_active = sid == sel
-            tcol = tier_cols[ship["tier"]]
+            is_pinned = sid in disp
+            tcol = tier_cols.get(ship["tier"], config.UI_CYAN)
             bcol = config.UI_MINT if is_active else (tcol if is_owned else (44, 54, 76))
             self._panel(card, border_col=bcol, fill=(14, 20, 34, 240) if is_owned else (11, 14, 24, 210), radius=10)
 
-            badge = pygame.Rect(card.x + 12, card.y + 10, 38, 20)
+            badge = pygame.Rect(card.x + 10, card.y + 8, 86, 18)
             pygame.draw.rect(self.surface, tcol if is_owned else (56, 64, 82), badge, border_radius=5)
-            bt = self.f_small.render(ship["tier"], True, (10, 14, 24))
+            bt = self.f_small.render(ship["role"][:9], True, (10, 14, 24))
             self.surface.blit(bt, bt.get_rect(center=badge.center))
-            self.surface.blit(self.f_bold.render(ship["short"], True, config.UI_TEXT if is_owned else config.UI_MUTED), (card.x + 58, card.y + 12))
+            self.surface.blit(self.f_bold.render(ship["short"], True, config.UI_TEXT if is_owned else config.UI_MUTED), (card.x + 102, card.y + 9))
 
-            stars = owned.get(sid, {}).get("stars", 0)
-            for si in range(5):
-                icons.draw_star5(self.surface, card.right - 76 + si * 15, card.y + 20, 6, config.UI_GOLD if si < stars else (52, 62, 82), filled=(si < stars))
+            sdata = owned.get(sid, {})
+            parts = sdata.get("parts")
+            icons.draw_ship_preview(
+                self.surface, card.x + 54, card.y + 82, 1.15, sid, parts,
+                locked=(not is_owned), paint_id=sdata.get("paint", "default"), skin_id=sdata.get("skin", "standard"),
+            )
 
-            parts = owned.get(sid, {}).get("parts")
-            icons.draw_ship_preview(self.surface, card.x + 56, card.y + 92, 1.22, sid, parts, locked=(not is_owned))
-
-            bx = card.x + 114
-            bw = card.w - 128
+            bx = card.x + 108
+            bw = card.w - 120
             for bi, (lbl, val, mx, scol) in enumerate([
                 ("HP", ship["hp"], 165.0, config.UI_MINT),
                 ("SPD", ship["speed"], 395.0, config.UI_CYAN),
-                ("DMG", ship["damage"], 24.0, config.UI_GOLD),
+                ("DMG", ship["damage"], 23.0, config.UI_GOLD),
             ]):
-                by = card.y + 48 + bi * 22
+                by = card.y + 38 + bi * 21
                 self.surface.blit(self.f_small.render(lbl, True, config.UI_MUTED), (bx, by))
-                icons.draw_stat_bar(self.surface, bx + 36, by + 4, bw - 36, 7, val / mx, scol if is_owned else (60, 70, 90))
+                icons.draw_stat_bar(self.surface, bx + 34, by + 4, bw - 34, 7, val / mx, scol if is_owned else (60, 70, 90))
 
-            self.surface.blit(self.f_small.render(f"P: {ship['passive_short']}", True, config.UI_CYAN if is_owned else config.UI_MUTED), (card.x + 14, card.y + 138))
-            self.surface.blit(self.f_small.render(f"Q: {ship['ult_short']}", True, config.UI_GOLD if is_owned else config.UI_MUTED), (card.x + 14, card.y + 156))
+            self.surface.blit(self.f_small.render(f"P: {ship['passive_short']}", True, config.UI_CYAN if is_owned else config.UI_MUTED), (card.x + 12, card.y + 124))
+            self.surface.blit(self.f_small.render(f"Q: {ship['ult_short']}", True, config.UI_GOLD if is_owned else config.UI_MUTED), (card.x + 12, card.y + 141))
 
-            btn = pygame.Rect(card.x + 12, card.bottom - 36, card.w - 24, 26)
-            if is_active:
-                self._button(btn, "ACTIVE", "noop", None, config.UI_MINT, mouse_pos, disabled=True)
-            elif is_owned:
-                self._button(btn, "EQUIP", "select_ship", sid, config.UI_CYAN, mouse_pos)
+            if is_owned:
+                btn_w = card.w - 114
+                btn = pygame.Rect(card.x + 10, card.bottom - 34, btn_w, 26)
+                if is_active:
+                    self._button(btn, "ACTIVE", "noop", None, config.UI_MINT, mouse_pos, disabled=True)
+                else:
+                    self._button(btn, "EQUIP", "select_ship", sid, config.UI_CYAN, mouse_pos)
+                pin_btn = pygame.Rect(btn.right + 6, card.bottom - 34, 88, 26)
+                pin_lbl = f"BAY #{disp.index(sid)+1}" if is_pinned else "+ BAY"
+                self._button(pin_btn, pin_lbl, "toggle_display_ship", sid, config.UI_GOLD if is_pinned else config.UI_MUTED, mouse_pos, disabled=(not is_pinned and len(disp) >= 6))
             else:
-                self._button(btn, "LOCKED", "noop", None, config.UI_MUTED, mouse_pos, disabled=True)
+                cost = int(ship.get("unlock_cost", 400))
+                btn = pygame.Rect(card.x + 10, card.bottom - 34, card.w - 20, 26)
+                self._button(btn, f"UNLOCK ({cost} AETH)", "unlock_ship", sid, config.UI_GOLD, mouse_pos, disabled=(aeth < cost))
 
     def _draw_engineering(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
-        rect = self._modal_frame("ENGINEERING FOUNDRY", "engineering", config.UI_CYAN, save_data, mouse_pos)
+        rect = self._modal_frame("ENGINEERING FOUNDRY & CUSTOMIZER", "engineering", config.UI_CYAN, save_data, mouse_pos)
         sid = save_data.get("selected_ship", "vex_09")
         ship = SHIPS.get(sid, SHIPS["vex_09"])
-        parts = save_data.get("owned_ships", {}).get(sid, {}).get("parts", {})
+        sdata = save_data.get("owned_ships", {}).get(sid, {})
+        parts = sdata.get("parts", {})
+        cur_paint = sdata.get("paint", "default")
+        cur_skin = sdata.get("skin", "standard")
+        unlocked_paints = set(save_data.get("unlocked_paints", ["default"]))
+        unlocked_skins = set(save_data.get("unlocked_skins", ["standard"]))
         aeth = save_data.get("aetherium", 0)
 
-        left = pygame.Rect(rect.x + 22, rect.y + 76, 310, rect.h - 98)
+        left = pygame.Rect(rect.x + 22, rect.y + 72, 336, rect.h - 94)
         self._panel(left, border_col=config.UI_GOLD, fill=(12, 18, 32, 240), radius=12)
-        self.surface.blit(self.f_h2.render(ship["short"], True, config.UI_GOLD), (left.x + 18, left.y + 14))
-        self.surface.blit(self.f_small.render("ROBOTIC ASSEMBLY BAY", True, config.UI_CYAN), (left.x + 18, left.y + 38))
-        pygame.draw.circle(self.surface, (28, 42, 68), (left.centerx, left.centery + 10), 112, 1)
-        pygame.draw.circle(self.surface, (42, 68, 102), (left.centerx, left.centery + 10), 82, 1)
-        icons.draw_ship_preview(self.surface, left.centerx, left.centery + 10, 3.1, sid, parts)
+        self.surface.blit(self.f_h2.render(ship["short"], True, config.UI_GOLD), (left.x + 16, left.y + 12))
+        self.surface.blit(self.f_small.render(f"{SHIP_PAINTS.get(cur_paint, {}).get('name', 'FACTORY')}  |  {SHIP_SKINS.get(cur_skin, {}).get('name', 'STANDARD')}", True, config.UI_CYAN), (left.x + 16, left.y + 36))
 
-        rx = left.right + 18
+        prev_cy = left.y + 162
+        pygame.draw.circle(self.surface, (28, 42, 68), (left.centerx, prev_cy), 96, 1)
+        pygame.draw.circle(self.surface, (42, 68, 102), (left.centerx, prev_cy), 68, 1)
+        icons.draw_ship_preview(self.surface, left.centerx, prev_cy, 2.75, sid, parts, paint_id=cur_paint, skin_id=cur_skin)
+
+        # NEON PAINT PALETTE SWATCHES (8 Colors, 2x4 Grid)
+        py0 = left.y + 276
+        self.surface.blit(self.f_bold.render("NEON PAINT PALETTE", True, config.UI_GOLD), (left.x + 16, py0))
+        sw_w = (left.w - 32 - 18) // 4
+        for i, pid in enumerate(PAINT_ORDER):
+            p = SHIP_PAINTS[pid]
+            sx = left.x + 16 + (i % 4) * (sw_w + 6)
+            sy = py0 + 22 + (i // 4) * 38
+            sr = pygame.Rect(sx, sy, sw_w, 32)
+            is_u = pid in unlocked_paints
+            is_s = (pid == cur_paint)
+            bg_col = (24, 34, 54) if is_s else ((16, 22, 36) if is_u else (12, 14, 22))
+            pygame.draw.rect(self.surface, bg_col, sr, border_radius=6)
+            pygame.draw.rect(self.surface, p["trim_ui"] if is_s else ((78, 96, 128) if is_u else (38, 44, 62)), sr, 2 if is_s else 1, border_radius=6)
+            dot_col = p["trim_ui"] if is_u else (54, 60, 76)
+            pygame.draw.circle(self.surface, dot_col, (sr.x + 14, sr.centery), 7)
+            if is_u:
+                pygame.draw.circle(self.surface, p["core_ui"], (sr.x + 14, sr.centery), 3)
+                self.buttons.append((sr, "set_ship_paint", pid))
+            short_n = p["name"].split()[0][:5]
+            self.surface.blit(self.f_small.render(short_n if is_u else "LOCK", True, config.UI_TEXT if is_u else config.UI_MUTED), (sr.x + 25, sr.y + 9))
+
+        # GEOMETRIC CHASSIS SKINS (4 Skins, 2x2 Grid)
+        ky0 = py0 + 108
+        self.surface.blit(self.f_bold.render("GEOMETRIC CHASSIS SKIN", True, config.UI_VIOLET), (left.x + 16, ky0))
+        sk_w = (left.w - 32 - 8) // 2
+        for i, skid in enumerate(SKIN_ORDER):
+            sk = SHIP_SKINS[skid]
+            kx = left.x + 16 + (i % 2) * (sk_w + 8)
+            ky = ky0 + 22 + (i // 2) * 38
+            kr = pygame.Rect(kx, ky, sk_w, 32)
+            is_u = skid in unlocked_skins
+            is_s = (skid == cur_skin)
+            lbl = sk["name"] if is_u else f"{sk['name']} [LOCK]"
+            self._button(kr, lbl, "set_ship_skin", skid, config.UI_MINT if is_s else (config.UI_VIOLET if is_u else config.UI_MUTED), mouse_pos, disabled=(not is_u))
+
+        rx = left.right + 16
         rw = rect.right - 22 - rx
         row_h = 94
         for idx, part in enumerate(SHIP_PARTS):
             pid = part["id"]
             lv = parts.get(pid, 1)
             cost = part_upgrade_cost(pid, lv)
-            row = pygame.Rect(rx, rect.y + 76 + idx * (row_h + 10), rw, row_h)
+            row = pygame.Rect(rx, rect.y + 72 + idx * (row_h + 10), rw, row_h)
             self._panel(row, border_col=config.UI_CYAN if lv < 5 else config.UI_GOLD, fill=(14, 20, 34, 238), radius=10)
 
             icons.draw_part_icon(self.surface, pid, row.x + 36, row.centery, 20, config.UI_GOLD if lv == 5 else config.UI_CYAN)

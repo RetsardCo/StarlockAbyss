@@ -346,6 +346,8 @@ class GameWorld:
         bon = compute_meta_bonuses(self.save_data)
         self.player = Player(
             ship_id=bon["ship_id"],
+            paint_id=bon.get("paint", "default"),
+            skin_id=bon.get("skin", "standard"),
             parts=dict(bon["parts"]),
             hp=bon["max_hp"],
             max_hp=bon["max_hp"],
@@ -629,6 +631,13 @@ class GameWorld:
             self.r.particles.burst(p.x, p.y, config.COL_VEX_CORE, count=14, speed_min=90, speed_max=280, size=8.0, life=0.30, shape=3.0)
             if p.ship_id == "umbra_ix":
                 self._radial_explosion(p.x, p.y, 130.0, p.damage * 1.8, (1.85, 0.72, 2.75))
+            elif p.ship_id == "dart_02":
+                for off in (-0.18, 0.0, 0.18):
+                    da = p.angle + off
+                    self.bullets.append(Bullet(
+                        p.x, p.y, math.cos(da) * 980.0, math.sin(da) * 980.0,
+                        p.damage * 1.25, 5.5, 1.1, True, config.COL_ALLY_RAIL, "rail", pierce=3, crit=True,
+                    ))
 
         if p.dash_timer > 0.0:
             p.dash_timer -= dt
@@ -837,6 +846,49 @@ class GameWorld:
             tx = p.x + math.cos(p.angle) * 180.0
             ty = p.y + math.sin(p.angle) * 180.0
             self.singularities.append(Singularity(tx, ty, 240.0, 4.2, p.damage * 5.0 * p.ability_pwr, True))
+        elif p.ship_id == "dart_02":
+            for i in range(18):
+                ang = p.angle + (i - 8.5) * 0.11
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1120.0, math.sin(ang) * 1120.0,
+                    p.damage * 2.4 * p.ability_pwr, 6.0, 1.2, True, config.COL_ALLY_RAIL, "rail", pierce=4, crit=True,
+                ))
+        elif p.ship_id == "spark_04":
+            targets = sorted(self._all_hostiles(), key=lambda h: math.hypot(h.x - p.x, h.y - p.y))[:8]
+            prev_x, prev_y = p.x, p.y
+            for tgt in targets:
+                self.lightning_arcs.append((prev_x, prev_y, tgt.x, tgt.y, 0.35))
+                self._damage_hostile(tgt, p.damage * 5.2 * p.ability_pwr, crit=True, source="lightning_aoe")
+                prev_x, prev_y = tgt.x, tgt.y
+            self._radial_explosion(p.x, p.y, 240.0, p.damage * 3.0 * p.ability_pwr, config.COL_ALLY_LIGHTNING)
+        elif p.ship_id == "pulse_08":
+            for b in self.bullets:
+                if not b.friendly:
+                    b.alive = False
+            self._radial_explosion(p.x, p.y, 380.0, p.damage * 5.4 * p.ability_pwr, (2.65, 0.85, 0.45))
+        elif p.ship_id == "hive_06":
+            for i in range(12):
+                ang = p.angle + i * (math.tau / 12.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 460.0, math.sin(ang) * 460.0,
+                    p.damage * 2.2 * p.ability_pwr, 7.0, 3.2, True, (0.45, 2.55, 1.35), "missile", aoe=60.0,
+                ))
+        elif p.ship_id == "mantis_03":
+            for i in range(8):
+                ang = p.angle + i * (math.tau / 8.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 520.0, math.sin(ang) * 520.0,
+                    p.damage * 3.8 * p.ability_pwr, 15.0, 2.2, True, (2.75, 0.38, 1.25), "scythe", pierce=6, crit=True,
+                ))
+        elif p.ship_id == "orrery_prime":
+            self.freeze_timer = 1.8
+            p.shield = max(p.shield, 1)
+            for i in range(8):
+                ang = p.angle + i * (math.tau / 8.0)
+                self.bullets.append(Bullet(
+                    p.x, p.y, math.cos(ang) * 1160.0, math.sin(ang) * 1160.0,
+                    p.damage * 4.4 * p.ability_pwr, 8.5, 1.15, True, config.COL_VEX_GOLD, "rail", pierce=6, crit=True,
+                ))
 
     def _update_subweapons(self, dt: float) -> None:
         p = self.player
@@ -2290,6 +2342,16 @@ class GameWorld:
                     h.x, h.y, math.cos(a) * 440.0, math.sin(a) * 440.0,
                     p.damage * 1.0, 6.0, 1.9, True, config.COL_VEX_GOLD, "missile",
                 ))
+        elif p.ship_id == "pulse_08":
+            self._radial_explosion(h.x, h.y, 125.0, p.damage * 1.15, (2.65, 0.82, 0.45))
+        elif p.ship_id == "hive_06":
+            a = random.uniform(0, math.tau)
+            self.bullets.append(Bullet(
+                h.x, h.y, math.cos(a) * 420.0, math.sin(a) * 420.0,
+                p.damage * 1.15, 6.0, 2.2, True, (0.45, 2.55, 1.35), "missile",
+            ))
+        elif p.ship_id == "mantis_03":
+            p.ult_charge = min(100.0, p.ult_charge + 3.5)
 
         if isinstance(h, Boss):
             self.score += int(h.score_val * p.combo_mult)
@@ -2994,6 +3056,7 @@ class GameWorld:
         draw_player_ship(
             r, p.x, p.y, p.angle, p.ship_id, p.parts, t,
             trail_pts=p.trail, shield_alpha=(0.85 if p.shield > 0 else 0.0), invuln=(p.invuln > 0.0),
+            paint_id=p.paint_id, skin_id=p.skin_id,
         )
 
         # 9. Bullets (distinct ally streams + Wave 1/5 HDR weapons vs unmistakable enemy projectiles)
@@ -3039,8 +3102,12 @@ class GameWorld:
         for x0, y0, x1, y1, _ in self.lightning_arcs:
             r.draw_lightning(x0, y0, x1, y1, config.COL_ALLY_LIGHTNING, alpha=0.95)
         for x0, y0, x1, y1, al in self.prism_beams:
-            r.glow_line(x0, y0, x1, y1, 6.0, config.COL_ALLY_RAIL, min(1.0, al * 6.0))
-            r.glow_line(x0, y0, x1, y1, 2.2, (2.8, 2.8, 2.8), min(1.0, al * 6.0))
+            a_fade = min(1.0, al * 6.0)
+            # Nova Drift tapered hollow-core neon beam with white-hot inner filament
+            r.glow_line(x0, y0, x1, y1, 11.0 * a_fade, config.COL_ALLY_RAIL, 0.38 * a_fade)
+            r.glow_line(x0, y0, x1, y1, 5.4 * a_fade, (2.45, 0.55, 2.85), 0.92 * a_fade)
+            r.glow_line(x0, y0, x1, y1, 2.0 * a_fade, (2.95, 2.95, 2.95), 0.98 * a_fade)
+            r.glow.add_circle_fill(x1, y1, 8.0 * a_fade, (2.95, 2.95, 2.95), 0.90 * a_fade, 10)
         for x0, y0, x1, y1, is_evo in self.tether_links:
             tcol = config.COL_ALLY_EVO if is_evo else config.COL_ALLY_VOID
             r.glow_line(x0, y0, x1, y1, 7.5 if is_evo else 5.2, tcol, 0.55)

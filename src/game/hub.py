@@ -49,6 +49,8 @@ class AnchorageHub:
     def sync_player_from_save(self) -> None:
         bon = compute_meta_bonuses(self.save_data)
         self.player.ship_id = bon["ship_id"]
+        self.player.paint_id = bon.get("paint", "default")
+        self.player.skin_id = bon.get("skin", "standard")
         self.player.parts = dict(bon["parts"])
         self.player.speed = max(360.0, bon["speed"] * 1.25)
         self.player.max_hp = bon["max_hp"]
@@ -170,26 +172,34 @@ class AnchorageHub:
             r.glow.add_line(x0, cy + gap, 0.0, cy + gap * 0.45, 1.5, col, 0.22)
 
     def _render_hangar_room(self, r: Renderer2D, t: float) -> None:
-        """Display all 6 ships physically parked on glowing hexagonal bays in the Hangar Wing!"""
+        """Display the player's 6 pinned Squadron Showcase ships on glowing hexagonal bays!"""
         cx, cy = -720.0, 250.0
         owned = self.save_data.get("owned_ships", {})
+        disp = [s for s in self.save_data.get("display_ships", []) if s in owned][:6]
+        if not disp:
+            disp = list(owned.keys())[:6]
         slots = [
             (-235.0, 115.0), (0.0, 138.0), (235.0, 115.0),
             (-235.0, -115.0), (0.0, -138.0), (235.0, -115.0),
         ]
-        for idx, sid in enumerate(SHIP_ORDER):
-            ox, oy = slots[idx]
+        for idx, (ox, oy) in enumerate(slots):
             px, py = cx + ox, cy + oy
-            is_own = sid in owned
+            sid = disp[idx] if idx < len(disp) else None
+            is_own = sid is not None and sid in owned
             col = (2.15, 1.65, 0.45) if is_own else (0.35, 0.45, 0.65)
             r.solid.add_circle_fill(px, py, 44.0, (0.05, 0.07, 0.12), 0.85, 6)
             r.glow.add_ring(px, py, 44.0, 2.2 if is_own else 1.2, col, 0.72 if is_own else 0.28, 6)
             if is_own:
-                parts = owned[sid].get("parts", {})
+                sdata = owned[sid]
+                parts = sdata.get("parts", {})
                 ang = math.atan2(cy - py, cx - px)
-                draw_player_ship(r, px, py, ang, sid, parts, t, trail_pts=None, shield_alpha=0.0, invuln=False)
+                draw_player_ship(
+                    r, px, py, ang, sid, parts, t,
+                    trail_pts=None, shield_alpha=0.0, invuln=False,
+                    paint_id=sdata.get("paint", "default"), skin_id=sdata.get("skin", "standard"),
+                )
             else:
-                # Holographic wireframe silhouette for locked ships
+                # Empty showcase bay holographic standby ring
                 r.glow.add_ring(px, py, 20.0, 1.4, (0.45, 0.55, 0.78), 0.35, 3, t * 0.5, t * 0.5 + math.tau)
 
     def _render_foundry_room(self, r: Renderer2D, t: float) -> None:
@@ -287,4 +297,5 @@ class AnchorageHub:
             r, self.player.x, self.player.y, self.player.angle,
             self.player.ship_id, self.player.parts,
             t, trail_pts=self.player.trail, shield_alpha=0.0, invuln=False,
+            paint_id=self.player.paint_id, skin_id=self.player.skin_id,
         )

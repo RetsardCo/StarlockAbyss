@@ -82,14 +82,22 @@ SAVE_PATH = Path(__file__).resolve().parent.parent / "save_data.json"
 
 def default_save_data() -> dict:
     return {
-        "version": 3,
+        "version": 4,
         "aetherium": 180,
         "starlight_cores": 2,
         "gacha_pity_sr": 0,
         "gacha_pity_ssr": 0,
         "selected_ship": "vex_09",
+        "display_ships": ["vex_09"],
+        "unlocked_paints": ["default", "cyber_cyan", "solar_gold", "nova_coral"],
+        "unlocked_skins": ["standard", "valkyrie"],
         "owned_ships": {
-            "vex_09": {"stars": 1, "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1}}
+            "vex_09": {
+                "stars": 1,
+                "paint": "default",
+                "skin": "standard",
+                "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
+            }
         },
         "skill_nodes": ["root_core"],
         "owned_relics": ["chrono_lens", "aether_magnet"],
@@ -142,15 +150,33 @@ def _deep_merge(default: dict, loaded: dict) -> dict:
 
 def load_save_data() -> dict:
     base = default_save_data()
+    merged = base
     if SAVE_PATH.exists():
         try:
             with open(SAVE_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                return _deep_merge(base, data)
+                merged = _deep_merge(base, data)
         except Exception:
             pass
-    return base
+    # Ensure v2.2 customization & 6-bay display defaults on migrated saves
+    owned = merged.setdefault("owned_ships", {})
+    for sid, sdata in owned.items():
+        if isinstance(sdata, dict):
+            sdata.setdefault("paint", "default")
+            sdata.setdefault("skin", "standard")
+    disp = merged.get("display_ships")
+    if not isinstance(disp, list) or not disp:
+        merged["display_ships"] = list(owned.keys())[:6] or ["vex_09"]
+    else:
+        merged["display_ships"] = [s for s in disp if s in owned][:6] or [merged.get("selected_ship", "vex_09")]
+    paints = merged.setdefault("unlocked_paints", ["default", "cyber_cyan", "solar_gold", "nova_coral"])
+    if "default" not in paints:
+        paints.insert(0, "default")
+    skins = merged.setdefault("unlocked_skins", ["standard", "valkyrie"])
+    if "standard" not in skins:
+        skins.insert(0, "standard")
+    return merged
 
 
 def write_save_data(data: dict) -> None:

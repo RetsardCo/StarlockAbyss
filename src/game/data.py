@@ -15,20 +15,55 @@ import math
 import random
 
 # ===========================================================================
-# 1. SIX TIERED PLAYABLE SHIPS (DELIBERATE BASE FIRE RATES, RARER GACHA!)
+# 1. TWELVE HORIZONTALLY BALANCED SHIPS (SOUL KNIGHT DIRECT UNLOCK + WINGMATES)
 # ===========================================================================
+SHIP_PAINTS: dict[str, dict] = {
+    "default":           {"id": "default",           "name": "FACTORY",     "rarity": "BASE", "hull_hdr": None,                "trim_hdr": None,                "core_hdr": None,                "trim_ui": (185, 198, 224), "core_ui": (120, 215, 255)},
+    "cyber_cyan":        {"id": "cyber_cyan",        "name": "CYBER CYAN",  "rarity": "R",    "hull_hdr": (0.08, 0.16, 0.24),  "trim_hdr": (0.38, 2.35, 2.80),  "core_hdr": (2.30, 2.85, 2.95),  "trim_ui": (72, 232, 255),  "core_ui": (225, 250, 255)},
+    "solar_gold":        {"id": "solar_gold",        "name": "SOLAR GOLD",  "rarity": "R",    "hull_hdr": (0.24, 0.17, 0.08),  "trim_hdr": (2.65, 1.95, 0.35),  "core_hdr": (2.90, 2.65, 1.65),  "trim_ui": (255, 204, 72),  "core_ui": (255, 246, 198)},
+    "nova_coral":        {"id": "nova_coral",        "name": "NOVA CORAL",  "rarity": "R",    "hull_hdr": (0.22, 0.08, 0.14),  "trim_hdr": (2.75, 0.72, 0.62),  "core_hdr": (2.95, 1.95, 1.10),  "trim_ui": (255, 118, 108), "core_ui": (255, 218, 165)},
+    "crimson_overdrive": {"id": "crimson_overdrive", "name": "CRIMSON",     "rarity": "SR",   "hull_hdr": (0.22, 0.06, 0.09),  "trim_hdr": (2.85, 0.32, 0.48),  "core_hdr": (2.95, 1.65, 0.45),  "trim_ui": (255, 68, 96),   "core_ui": (255, 185, 92)},
+    "void_magenta":      {"id": "void_magenta",      "name": "VOID MAGENTA","rarity": "SR",   "hull_hdr": (0.14, 0.05, 0.22),  "trim_hdr": (2.45, 0.45, 2.85),  "core_hdr": (0.75, 2.45, 2.95),  "trim_ui": (232, 92, 255),  "core_ui": (120, 240, 255)},
+    "emerald_pulse":     {"id": "emerald_pulse",     "name": "EMERALD",     "rarity": "SR",   "hull_hdr": (0.06, 0.19, 0.14),  "trim_hdr": (0.38, 2.65, 1.55),  "core_hdr": (2.25, 2.90, 1.15),  "trim_ui": (74, 248, 164),  "core_ui": (218, 255, 145)},
+    "ghost_white":       {"id": "ghost_white",       "name": "PHANTOM WHITE","rarity": "SSR", "hull_hdr": (0.22, 0.24, 0.30),  "trim_hdr": (2.75, 2.82, 2.95),  "core_hdr": (1.25, 2.45, 2.95),  "trim_ui": (242, 248, 255), "core_ui": (135, 232, 255)},
+}
+PAINT_ORDER = list(SHIP_PAINTS.keys())
+
+SHIP_SKINS: dict[str, dict] = {
+    "standard":  {"id": "standard",  "name": "STANDARD",  "rarity": "BASE", "desc": "Origami plated neon chassis"},
+    "valkyrie":  {"id": "valkyrie",  "name": "VALKYRIE",  "rarity": "SR",   "desc": "Swept halo wings + prism chevrons"},
+    "wireframe": {"id": "wireframe", "name": "WIREFRAME", "rarity": "SR",   "desc": "Hollow vector lattice + inner trusses"},
+    "archivist": {"id": "archivist", "name": "ARCHIVIST", "rarity": "SSR",  "desc": "Rotating astrolabe rings + star sigils"},
+}
+SKIN_ORDER = list(SHIP_SKINS.keys())
+
+WINGMATE_ROLE_BONUSES: dict[str, tuple[str, dict]] = {
+    "CHRONO":      ("+5% Ult Charge",  {"ult_charge": 0.05}),
+    "INTERCEPTOR": ("+4% Speed",       {"speed_mul": 0.04}),
+    "FORTRESS":    ("+10 Max HP",      {"max_hp": 10.0}),
+    "ARTILLERY":   ("+4% Weapon Dmg",  {"damage_mul": 0.04}),
+    "SOLAR":       ("+4% Ability Pwr", {"ability_pwr": 0.04}),
+    "VOID":        ("+3% Crit Rate",   {"crit": 0.03}),
+    "ARC":         ("+4% Fire Rate",   {"fire_rate_mul": 0.04}),
+    "BREAKER":     ("+6% Boss Dmg",    {"boss_dmg_mul": 0.06}),
+    "CARRIER":     ("+8% Magnet",      {"magnet_mul": 0.08}),
+    "ASSASSIN":    ("+3% Crit Rate",   {"crit": 0.03}),
+    "ARCHITECT":   ("+4% Luck",        {"luck": 0.04}),
+}
+
 SHIPS: dict[str, dict] = {
     "vex_09": {
         "id": "vex_09",
         "name": "VEX-09 CLOCKBREAKER",
         "short": "VEX-09",
-        "tier": "SR",
+        "tier": "R",
         "role": "CHRONO",
-        "hp": 115,
-        "speed": 335.0,
-        "damage": 17.0,
-        "fire_rate": 3.5,
-        "crit": 0.12,
+        "unlock_cost": 0,
+        "hp": 122,
+        "speed": 345.0,
+        "damage": 18.0,
+        "fire_rate": 3.6,
+        "crit": 0.14,
         "passive_name": "CHRONO GRAZE",
         "passive_short": "Graze +25% Ult",
         "ult_name": "CHRONO FRACTURE",
@@ -42,11 +77,12 @@ SHIPS: dict[str, dict] = {
         "short": "KESTREL-IV",
         "tier": "R",
         "role": "INTERCEPTOR",
-        "hp": 96,
-        "speed": 380.0,
-        "damage": 15.0,
-        "fire_rate": 4.2,
-        "crit": 0.14,
+        "unlock_cost": 350,
+        "hp": 104,
+        "speed": 385.0,
+        "damage": 16.5,
+        "fire_rate": 4.3,
+        "crit": 0.15,
         "passive_name": "SLIPSTREAM",
         "passive_short": "+22% Dmg at Max Spd",
         "ult_name": "OVERDRIVE BARRAGE",
@@ -60,11 +96,12 @@ SHIPS: dict[str, dict] = {
         "short": "BASTION-VII",
         "tier": "R",
         "role": "FORTRESS",
-        "hp": 155,
-        "speed": 295.0,
+        "unlock_cost": 400,
+        "hp": 158,
+        "speed": 305.0,
         "damage": 20.0,
-        "fire_rate": 3.0,
-        "crit": 0.08,
+        "fire_rate": 3.1,
+        "crit": 0.10,
         "passive_name": "AEGIS CAPACITOR",
         "passive_short": "Auto-Shield every 12s",
         "ult_name": "AEGIS REFLECTION",
@@ -78,10 +115,11 @@ SHIPS: dict[str, dict] = {
         "short": "SERAPH-XII",
         "tier": "SR",
         "role": "ARTILLERY",
-        "hp": 112,
-        "speed": 330.0,
-        "damage": 19.0,
-        "fire_rate": 3.3,
+        "unlock_cost": 550,
+        "hp": 116,
+        "speed": 338.0,
+        "damage": 19.5,
+        "fire_rate": 3.4,
         "crit": 0.16,
         "passive_name": "PRISMATIC SPLIT",
         "passive_short": "4th Shot Splits x3",
@@ -96,11 +134,12 @@ SHIPS: dict[str, dict] = {
         "short": "SOLARIS-00",
         "tier": "SSR",
         "role": "SOLAR",
-        "hp": 138,
-        "speed": 360.0,
-        "damage": 22.0,
-        "fire_rate": 3.8,
-        "crit": 0.18,
+        "unlock_cost": 750,
+        "hp": 132,
+        "speed": 355.0,
+        "damage": 20.5,
+        "fire_rate": 3.6,
+        "crit": 0.17,
         "passive_name": "CORONAL EMBERS",
         "passive_short": "Kills Spawn 2 Seekers",
         "ult_name": "SUPERNOVA DESCENT",
@@ -114,11 +153,12 @@ SHIPS: dict[str, dict] = {
         "short": "UMBRA-IX",
         "tier": "SSR",
         "role": "VOID",
-        "hp": 118,
+        "unlock_cost": 750,
+        "hp": 114,
         "speed": 378.0,
-        "damage": 21.0,
+        "damage": 19.5,
         "fire_rate": 3.7,
-        "crit": 0.22,
+        "crit": 0.21,
         "passive_name": "PHASE ECHO",
         "passive_short": "Dash Triggers Void Burst",
         "ult_name": "ECLIPSE SINGULARITY",
@@ -126,47 +166,207 @@ SHIPS: dict[str, dict] = {
         "accent_hdr": (1.85, 0.72, 2.75),
         "core_hdr": (0.55, 2.25, 2.65),
     },
+    "dart_02": {
+        "id": "dart_02",
+        "name": "DART-02 NEEDLE",
+        "short": "DART-02",
+        "tier": "R",
+        "role": "INTERCEPTOR",
+        "unlock_cost": 380,
+        "hp": 102,
+        "speed": 390.0,
+        "damage": 16.0,
+        "fire_rate": 4.4,
+        "crit": 0.18,
+        "passive_name": "AFTERIMAGE DART",
+        "passive_short": "Dash Fires 3 Piercers",
+        "ult_name": "NEEDLE VOLLEY",
+        "ult_short": "18-Dart Fan Barrage",
+        "accent_hdr": (0.42, 2.45, 2.85),
+        "core_hdr": (2.85, 2.85, 2.95),
+    },
+    "spark_04": {
+        "id": "spark_04",
+        "name": "SPARK-04 TESLA",
+        "short": "SPARK-04",
+        "tier": "SR",
+        "role": "ARC",
+        "unlock_cost": 460,
+        "hp": 118,
+        "speed": 348.0,
+        "damage": 17.5,
+        "fire_rate": 3.9,
+        "crit": 0.14,
+        "passive_name": "ARC CONDUIT",
+        "passive_short": "5th Shot Chains Arcs",
+        "ult_name": "STORM OVERLOAD",
+        "ult_short": "8-Target Chain Nova",
+        "accent_hdr": (0.65, 2.20, 2.95),
+        "core_hdr": (2.65, 2.40, 0.65),
+    },
+    "pulse_08": {
+        "id": "pulse_08",
+        "name": "PULSE-08 SONIC",
+        "short": "PULSE-08",
+        "tier": "SR",
+        "role": "BREAKER",
+        "unlock_cost": 520,
+        "hp": 136,
+        "speed": 326.0,
+        "damage": 20.5,
+        "fire_rate": 3.2,
+        "crit": 0.12,
+        "passive_name": "SHOCKWAVE RIM",
+        "passive_short": "Kills Emit Blast Ring",
+        "ult_name": "RESONANCE SHATTER",
+        "ult_short": "Radial Shock + Clear",
+        "accent_hdr": (2.65, 0.82, 0.45),
+        "core_hdr": (2.85, 2.20, 0.85),
+    },
+    "hive_06": {
+        "id": "hive_06",
+        "name": "HIVE-06 SWARM",
+        "short": "HIVE-06",
+        "tier": "SR",
+        "role": "CARRIER",
+        "unlock_cost": 620,
+        "hp": 130,
+        "speed": 332.0,
+        "damage": 17.0,
+        "fire_rate": 3.6,
+        "crit": 0.13,
+        "passive_name": "DRONE HANGAR",
+        "passive_short": "Auto-Deploys Seekers",
+        "ult_name": "SWARM RELEASE",
+        "ult_short": "12-Drone Homing Blitz",
+        "accent_hdr": (0.45, 2.55, 1.35),
+        "core_hdr": (1.95, 2.85, 0.65),
+    },
+    "mantis_03": {
+        "id": "mantis_03",
+        "name": "MANTIS-03 REAPER",
+        "short": "MANTIS-03",
+        "tier": "SSR",
+        "role": "ASSASSIN",
+        "unlock_cost": 680,
+        "hp": 108,
+        "speed": 382.0,
+        "damage": 21.0,
+        "fire_rate": 3.5,
+        "crit": 0.23,
+        "passive_name": "EXECUTION BLADE",
+        "passive_short": "+35% Dmg vs <50% HP",
+        "ult_name": "SCYTHE VORTEX",
+        "ult_short": "8-Scythe Plasma Spiral",
+        "accent_hdr": (2.75, 0.38, 1.25),
+        "core_hdr": (2.85, 0.95, 1.95),
+    },
+    "orrery_prime": {
+        "id": "orrery_prime",
+        "name": "ORRERY-PRIME",
+        "short": "ORRERY-PRIME",
+        "tier": "SSR",
+        "role": "ARCHITECT",
+        "unlock_cost": 900,
+        "hp": 128,
+        "speed": 352.0,
+        "damage": 19.5,
+        "fire_rate": 3.7,
+        "crit": 0.18,
+        "passive_name": "ORBITAL RESONANCE",
+        "passive_short": "+15% Ult & Luck Aura",
+        "ult_name": "CELESTIAL CONVERGE",
+        "ult_short": "Freeze + 8-Beam Star",
+        "accent_hdr": (2.65, 2.05, 0.72),
+        "core_hdr": (0.72, 2.45, 2.95),
+    },
 }
 
-SHIP_ORDER = ["vex_09", "kestrel_iv", "bastion_vii", "seraph_xii", "solaris_00", "umbra_ix"]
+SHIP_ORDER = [
+    "vex_09", "kestrel_iv", "bastion_vii", "seraph_xii", "solaris_00", "umbra_ix",
+    "dart_02", "spark_04", "pulse_08", "hive_06", "mantis_03", "orrery_prime",
+]
 GACHA_PITY_SR = 8
 GACHA_PITY_SSR = 25
 
 
+def unlock_ship_direct(save_data: dict, ship_id: str) -> tuple[bool, str]:
+    """Soul Knight-style direct Aetherium blueprint unlock (zero RNG lock!)."""
+    ship = SHIPS.get(ship_id)
+    if not ship:
+        return False, "Unknown chassis"
+    owned = save_data.setdefault("owned_ships", {})
+    if ship_id in owned:
+        return False, "Already owned"
+    cost = int(ship.get("unlock_cost", 400))
+    if save_data.get("aetherium", 0) < cost:
+        return False, "Insufficient Aetherium"
+    save_data["aetherium"] = save_data.get("aetherium", 0) - cost
+    owned[ship_id] = {
+        "stars": 1,
+        "paint": "default",
+        "skin": "standard",
+        "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
+    }
+    disp = save_data.setdefault("display_ships", ["vex_09"])
+    if ship_id not in disp and len(disp) < 6:
+        disp.append(ship_id)
+    return True, ship["short"]
+
+
+def roll_cosmetic_fabricator(save_data: dict) -> dict:
+    """Spend 1 Starlight Core to fabricate a Neon Paint or Geometric Skin (zero P2W!)."""
+    unlocked_paints = save_data.setdefault("unlocked_paints", ["default", "cyber_cyan", "solar_gold", "nova_coral"])
+    unlocked_skins = save_data.setdefault("unlocked_skins", ["standard", "valkyrie"])
+    locked_paints = [pid for pid in PAINT_ORDER if pid not in unlocked_paints]
+    locked_skins = [sid for sid in SKIN_ORDER if sid not in unlocked_skins]
+
+    pool: list[tuple[str, str]] = []
+    for pid in locked_paints:
+        pool.append(("paint", pid))
+    for sid in locked_skins:
+        pool.append(("skin", sid))
+        pool.append(("skin", sid))  # Slight boost to geometric skins
+
+    if pool:
+        kind, cid = random.choice(pool)
+        if kind == "paint":
+            unlocked_paints.append(cid)
+            p = SHIP_PAINTS[cid]
+            return {"kind": "paint", "id": cid, "name": p["name"], "tier": p["rarity"], "is_new": True, "col": p["trim_ui"]}
+        unlocked_skins.append(cid)
+        sk = SHIP_SKINS[cid]
+        return {"kind": "skin", "id": cid, "name": sk["name"], "tier": sk["rarity"], "is_new": True, "col": (255, 204, 72) if sk["rarity"] == "SSR" else (190, 118, 255)}
+
+    # All cosmetics owned -> grant Aetherium Salvage + random Star Up on active ship!
+    save_data["aetherium"] = save_data.get("aetherium", 0) + 220
+    sel = save_data.get("selected_ship", "vex_09")
+    owned = save_data.setdefault("owned_ships", {})
+    if sel in owned and owned[sel].get("stars", 1) < 5:
+        owned[sel]["stars"] = owned[sel].get("stars", 1) + 1
+        return {"kind": "salvage", "id": sel, "name": f"{SHIPS[sel]['short']} STAR UP +220", "tier": "SSR", "is_new": False, "col": (255, 204, 72)}
+    return {"kind": "salvage", "id": "aether_cache", "name": "+220 AETHERIUM CACHE", "tier": "SR", "is_new": False, "col": (72, 232, 255)}
+
+
 def roll_gacha_ship(save_data: dict) -> tuple[str, bool, str]:
-    """Perform a 1-Core ship pull with rarer rates: SSR 3.5% (pity 25), SR 18% (pity 8), R 78.5%."""
+    """Legacy compatibility wrapper for chassis star-ups if invoked directly."""
     pity_sr = save_data.get("gacha_pity_sr", 0) + 1
     pity_ssr = save_data.get("gacha_pity_ssr", 0) + 1
-
-    if pity_ssr >= GACHA_PITY_SSR:
-        tier = "SSR"
-    elif pity_sr >= GACHA_PITY_SR:
-        tier = "SR"
-    else:
-        r = random.random()
-        if r < 0.035:
-            tier = "SSR"
-        elif r < 0.215:
-            tier = "SR"
-        else:
-            tier = "R"
-
+    tier = "SSR" if pity_ssr >= GACHA_PITY_SSR else ("SR" if pity_sr >= GACHA_PITY_SR else ("SSR" if random.random() < 0.05 else ("SR" if random.random() < 0.25 else "R")))
     if tier == "SSR":
         pity_ssr = 0
         pity_sr = 0
     elif tier == "SR":
         pity_sr = 0
-
     save_data["gacha_pity_sr"] = pity_sr
     save_data["gacha_pity_ssr"] = pity_ssr
-
     pool = [sid for sid, s in SHIPS.items() if s["tier"] == tier]
     ship_id = random.choice(pool)
     owned = save_data.setdefault("owned_ships", {})
     is_new = ship_id not in owned
     if is_new:
         owned[ship_id] = {
-            "stars": 1,
+            "stars": 1, "paint": "default", "skin": "standard",
             "parts": {"thrusters": 1, "hull": 1, "core": 1, "weapons": 1, "collector": 1},
         }
     else:
@@ -417,10 +617,11 @@ SKILL_TREE: dict[str, dict] = _build_vast_skill_tree()
 
 
 def compute_meta_bonuses(save_data: dict) -> dict:
-    """Aggregate Ship base + Star multiplier + Hill-Climb Parts + 61-Node Skill Tree + 24 Relics."""
+    """Aggregate Ship base + Star multiplier + Hill-Climb Parts + Wingmate Links + 97-Node Skill Tree + 24 Relics."""
     ship_id = save_data.get("selected_ship", "vex_09")
     ship = SHIPS.get(ship_id, SHIPS["vex_09"])
-    owned = save_data.get("owned_ships", {}).get(ship_id, {"stars": 1, "parts": {}})
+    all_owned = save_data.get("owned_ships", {})
+    owned = all_owned.get(ship_id, {"stars": 1, "parts": {}, "paint": "default", "skin": "standard"})
     stars = max(1, min(5, owned.get("stars", 1)))
     parts = owned.get("parts", {})
 
@@ -435,6 +636,8 @@ def compute_meta_bonuses(save_data: dict) -> dict:
         "ship_id": ship_id,
         "ship": ship,
         "stars": stars,
+        "paint": owned.get("paint", "default"),
+        "skin": owned.get("skin", "standard"),
         "parts": {"thrusters": thr_lv, "hull": hull_lv, "core": core_lv, "weapons": weap_lv, "collector": coll_lv},
         "max_hp": ship["hp"] * star_mul + (hull_lv - 1) * 20.0,
         "speed": ship["speed"] * star_mul * (1.0 + (thr_lv - 1) * 0.07),
@@ -443,7 +646,7 @@ def compute_meta_bonuses(save_data: dict) -> dict:
         "crit": ship["crit"],
         "armor": (hull_lv - 1) * 0.04,
         "dash_cd_mul": max(0.45, 1.0 - (thr_lv - 1) * 0.05),
-        "ult_charge": 1.0 + (core_lv - 1) * 0.10,
+        "ult_charge": 1.0 + (core_lv - 1) * 0.10 + (0.15 if ship_id == "orrery_prime" else 0.0),
         "ability_pwr": 1.0 + (core_lv - 1) * 0.09,
         "magnet_mul": 1.0 + (coll_lv - 1) * 0.20,
         "gold_mul": 1.0 + (coll_lv - 1) * 0.10,
@@ -454,10 +657,26 @@ def compute_meta_bonuses(save_data: dict) -> dict:
         "life_steal": 0.0,
         "multishot": 0,
         "boss_dmg_mul": 1.0,
-        "luck": 0.0,
+        "luck": 0.15 if ship_id == "orrery_prime" else 0.0,
         "combo_bonus": 1.0,
         "vent_pwr": 1.0,
+        "wingmate_summary": [],
     }
+
+    # Wingmate Link bonuses from pinned Display Bays (up to 5 non-active pinned ships)
+    disp = save_data.get("display_ships", [])[:6]
+    wing_count = 0
+    for wsid in disp:
+        if wsid == ship_id or wsid not in all_owned or wsid not in SHIPS:
+            continue
+        if wing_count >= 5:
+            break
+        role = SHIPS[wsid]["role"]
+        w_entry = WINGMATE_ROLE_BONUSES.get(role)
+        if w_entry:
+            _apply_bonus_dict(bon, w_entry[1])
+            bon["wingmate_summary"].append((SHIPS[wsid]["short"], w_entry[0]))
+            wing_count += 1
 
     for nid in save_data.get("skill_nodes", []):
         node = SKILL_TREE.get(nid)
