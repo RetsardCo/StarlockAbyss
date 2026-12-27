@@ -38,10 +38,12 @@ class SDLPipeline:
     def __init__(self, width: int, height: int, screen: pygame.Surface | None = None) -> None:
         self.width = max(1, width)
         self.height = max(1, height)
-        self.bloom_strength: float = 0.55
+        self.bloom_strength: float = 0.78
         self.display_surf = screen if screen is not None else pygame.display.get_surface()
         self.screen = self._alloc_scene_surface()
         self.glow_surf = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        self._bloom_small = pygame.Surface((max(1, self.width // 6), max(1, self.height // 6)))
+        self._bloom_blur = pygame.Surface((self.width, self.height))
         self._cam: Camera | None = None
         self._time_sec: float = 0.0
         self._arena_half: tuple[float, float] = (ARENA_HALF_W, ARENA_HALF_H)
@@ -77,6 +79,8 @@ class SDLPipeline:
             self.display_surf = pygame.display.get_surface()
             self.screen = self._alloc_scene_surface()
             self.glow_surf = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+            self._bloom_small = pygame.Surface((max(1, self.width // 6), max(1, self.height // 6)))
+            self._bloom_blur = pygame.Surface((self.width, self.height))
 
     def world_to_screen(self, wx: float, wy: float) -> tuple[int, int]:
         cam = self._cam
@@ -163,9 +167,19 @@ class SDLPipeline:
         surf = self.screen
         if surf is None:
             return
-        # Composite additive glow layer
+        # Composite additive glow core + fast 3-step pure-SDL2 thresholded neon bloom halo
         if self.bloom_strength > 0.01:
             surf.blit(self.glow_surf, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+            try:
+                pygame.transform.smoothscale(surf, self._bloom_small.get_size(), self._bloom_small)
+                # High-pass threshold so deep space background stays crisp dark while neon pops
+                self._bloom_small.fill((28, 32, 48), special_flags=pygame.BLEND_RGB_SUB)
+                gain = max(0, min(255, int(self.bloom_strength * 215.0)))
+                self._bloom_small.fill((gain, gain, gain), special_flags=pygame.BLEND_RGB_MULT)
+                pygame.transform.smoothscale(self._bloom_small, (self.width, self.height), self._bloom_blur)
+                surf.blit(self._bloom_blur, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+            except Exception:
+                pass
         # Damage flash border
         if cam.damage_flash > 0.02:
             a = min(140, int(cam.damage_flash * 140))

@@ -240,8 +240,8 @@ def default_save_data() -> dict:
             "last_report": "BASELINE TELEMETRY",
         },
         "settings": {
-            "bloom": not IS_ANDROID,
-            "bloom_strength": 0.55 if IS_ANDROID else 0.85,
+            "bloom": True,
+            "bloom_strength": 0.78 if IS_ANDROID else 0.85,
             "screen_shake": True,
             "auto_fire": bool(IS_ANDROID),
             "master_volume": 0.85,

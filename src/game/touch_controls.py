@@ -52,16 +52,26 @@ class TouchControls:
             self.move_origin = self.default_move_origin
             self.move_pos = self.default_move_origin
 
-        # Right-side action button layout (ergonomic thumb arc inside safe area)
-        bx = width - max(safe_x + 76.0, width * 0.075 + safe_x * 0.5)
-        by = height - max(96.0, min(135.0, height * 0.16))
-        r_main = max(34.0, 42.0 * s)
-        r_sub = max(26.0, 33.0 * s)
+        # Visible right-side twin-stick Aim & Shoot joystick (mirrored ergonomically)
+        self.default_aim_origin = (
+            width - max(safe_x + self.joy_r + 126.0 * s, width * 0.19 + safe_x * 0.5),
+            height - max(105.0, min(145.0, height * 0.19)),
+        )
+        if self.aim_finger is None:
+            self.aim_origin = self.default_aim_origin
+            self.aim_pos = self.default_aim_origin
+
+        # Right-side action buttons in clean outer arc around the aim stick
+        bx = width - max(safe_x + 60.0 * s, width * 0.062 + safe_x * 0.5)
+        by = height - max(92.0, min(132.0, height * 0.155))
+        r_main = max(32.0, 40.0 * s)
+        r_sub = max(24.0, 31.0 * s)
+        ax, ay = self.default_aim_origin
         self.buttons: dict[str, tuple[float, float, float]] = {
             "dash":     (bx, by, r_main),
-            "ult":      (bx - r_main * 2.25, by + 6.0 * s, r_sub),
-            "vent":     (bx - r_main * 1.55, by - r_main * 1.95, r_sub),
-            "interact": (bx + 4.0 * s, by - r_main * 2.35, r_sub),
+            "interact": (bx, by - r_main * 2.30, r_sub),
+            "vent":     (ax + self.joy_r * 0.72, ay - self.joy_r * 1.48, r_sub),
+            "ult":      (ax - self.joy_r * 0.85, ay - self.joy_r * 1.42, r_sub),
         }
 
     def reset_frame_triggers(self) -> None:
@@ -78,6 +88,8 @@ class TouchControls:
         self.btn_fingers.clear()
         self.move_origin = self.default_move_origin
         self.move_pos = self.default_move_origin
+        self.aim_origin = self.default_aim_origin
+        self.aim_pos = self.default_aim_origin
 
     def _hit_button(self, px: float, py: float) -> str | None:
         for name, (bx, by, br) in self.buttons.items():
@@ -121,11 +133,27 @@ class TouchControls:
             self.move_vec = (0.0, 0.0)
             return True
 
-        # 3. Right half of screen -> manual aim & fire stick
+        # 3. Right half of screen -> floating manual aim & fire stick
         if px >= self.width * 0.46 and self.aim_finger is None:
             self.aim_finger = finger_id
-            self.aim_origin = (px, py)
-            self.aim_pos = (px, py)
+            # If tapped directly on the resting aim stick, keep its anchor so dragging aims immediately
+            if math.hypot(px - self.default_aim_origin[0], py - self.default_aim_origin[1]) <= self.joy_r * 1.25:
+                self.aim_origin = self.default_aim_origin
+                dx = px - self.aim_origin[0]
+                dy = py - self.aim_origin[1]
+                dist = math.hypot(dx, dy)
+                if dist > self.joy_r:
+                    dx = dx / dist * self.joy_r
+                    dy = dy / dist * self.joy_r
+                self.aim_pos = (self.aim_origin[0] + dx, self.aim_origin[1] + dy)
+                if dist > 8.0:
+                    self.aim_angle = math.atan2(-dy, dx)
+            else:
+                self.aim_origin = (
+                    max(self.width * 0.52, min(self.width - self.joy_r - 16.0, px)),
+                    max(self.height * 0.30, min(self.height - self.joy_r - 16.0, py)),
+                )
+                self.aim_pos = self.aim_origin
             self.aim_firing = True
             return True
 
@@ -155,8 +183,13 @@ class TouchControls:
             dx = px - self.aim_origin[0]
             dy = py - self.aim_origin[1]
             dist = math.hypot(dx, dy)
-            self.aim_pos = (px, py)
-            if dist > 10.0:
+            if dist > self.joy_r:
+                dx_c = dx / dist * self.joy_r
+                dy_c = dy / dist * self.joy_r
+            else:
+                dx_c, dy_c = dx, dy
+            self.aim_pos = (self.aim_origin[0] + dx_c, self.aim_origin[1] + dy_c)
+            if dist > 8.0:
                 self.aim_angle = math.atan2(-dy, dx)
             self.aim_firing = True
             return True
@@ -173,6 +206,8 @@ class TouchControls:
         if finger_id == self.aim_finger:
             self.aim_finger = None
             self.aim_firing = False
+            self.aim_origin = self.default_aim_origin
+            self.aim_pos = self.default_aim_origin
             return True
         if finger_id in self.btn_fingers:
             del self.btn_fingers[finger_id]
@@ -195,6 +230,24 @@ class TouchControls:
         pygame.draw.circle(surf, ring_col, (ox, oy), jr, 2)
         pygame.draw.circle(surf, (*config.UI_CYAN, 210 if active else 135), (kx, ky), kr)
         pygame.draw.circle(surf, (235, 248, 255, 220), (kx, ky), max(4, kr // 3))
+
+        # 1b. Right Virtual Aim & Shoot Joystick (gold/orange reticle stick)
+        aox, aoy = int(self.aim_origin[0]), int(self.aim_origin[1])
+        akx, aky = int(self.aim_pos[0]), int(self.aim_pos[1])
+        aim_active = self.aim_finger is not None
+        aim_col = config.UI_GOLD if aim_active else config.UI_ORANGE
+        aim_ring = (*aim_col[:3], 185 if aim_active else 105)
+        aim_fill = (32, 20, 14, 115 if aim_active else 65)
+        pygame.draw.circle(surf, aim_fill, (aox, aoy), jr)
+        pygame.draw.circle(surf, aim_ring, (aox, aoy), jr, 2)
+        # Geometric crosshair ticks on aim ring (icons > text)
+        tick = max(6, jr // 7)
+        for tx, ty in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            p1 = (aox + tx * (jr - tick), aoy + ty * (jr - tick))
+            p2 = (aox + tx * (jr + 2), aoy + ty * (jr + 2))
+            pygame.draw.line(surf, aim_ring, p1, p2, 2)
+        pygame.draw.circle(surf, (*aim_col[:3], 220 if aim_active else 140), (akx, aky), kr)
+        pygame.draw.circle(surf, (255, 246, 220, 230), (akx, aky), max(4, kr // 3))
 
         # 2. Right Action Buttons
         p = getattr(world, "player", None) if (state == "COMBAT" and world is not None) else None
