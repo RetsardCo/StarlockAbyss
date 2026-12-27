@@ -30,18 +30,17 @@ fullscreen = 1
 # Android API 29+ (Android 10 and up) targeting API 34 (Android 14)
 android.api = 34
 android.minapi = 29
-android.ndk = 28c
+android.ndk = 25b
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 android.allow_backup = True
 android.permissions = INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE
 
 # Python-for-Android SDL2 bootstrap
-# Pinned to the last p4a master commit before the Python 3.14 upgrade: ships Python 3.11.5,
-# NumPy 2.3.0 (Meson build, already verified on NDK 28c) and AGP 8.11 / Gradle 8.14.3.
+# Pinned to the stable v2024.01.21 release: ships Python 3.11.5, setuptools 51.3.3,
+# Cython 0.29.36, NumPy 1.22.3, SDL2 2.28.5, and recommended NDK 25b (no Meson/PEP517 isolation).
 p4a.bootstrap = sdl2
-p4a.branch = master
-p4a.commit = c02cf781a0d3d232eb4ffbeaf580cc82cf2bd65f
+p4a.branch = v2024.01.21
 
 [buildozer]
 log_level = 2
