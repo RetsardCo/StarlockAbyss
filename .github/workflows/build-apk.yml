@@ -110,16 +110,11 @@ jobs:
             echo "Reusing cached persistent debug keystore — APK will upgrade cleanly in-place!"
           fi
 
-      - name: Patch p4a pygame recipe for SIMD blitters (fixes Android dlopen crash)
-        # Upstream kivy/python-for-android#3405: Setup.Android.SDL2.in omits
-        # simd_blitters_sse2.c and simd_blitters_avx2.c, leaving undefined
-        # symbols in pygame/surface.so that crash Android at import time.
+      - name: Purge stale cached pygame if surface.so has undefined SIMD symbols
+        # Local recipe ./p4a-recipes/pygame fixes kivy/python-for-android#3405.
+        # If the restored Buildozer cache has an unpatched pygame, purge only
+        # pygame + dists while keeping SDK/NDK/Python/SDL2/NumPy cached.
         run: |
-          P4A_DIR=".buildozer/android/platform/python-for-android"
-          if [ ! -d "$P4A_DIR" ]; then
-            mkdir -p .buildozer/android/platform
-            git clone -b v2024.01.21 --single-branch https://github.com/kivy/python-for-android.git "$P4A_DIR"
-          fi
           python - <<'PY'
           import shutil, struct
           from pathlib import Path
@@ -149,28 +144,6 @@ jobs:
                               undef.append(strtab[st_name:strtab.index(b"\x00", st_name)].decode("utf-8", "replace"))
               return [s for s in undef if any(k in s.lower() for k in ("sse2", "avx2", "simd", "alphablit"))]
 
-          recipe = Path(".buildozer/android/platform/python-for-android/pythonforandroid/recipes/pygame/__init__.py")
-          src = recipe.read_text(encoding="utf-8")
-          marker = "simd_blitters_sse2.c"
-          if marker not in src:
-              old = 'setup_template = open(join("buildconfig", "Setup.Android.SDL2.in")).read()'
-              if old not in src:
-                  old = "setup_template = open(join('buildconfig', 'Setup.Android.SDL2.in')).read()"
-              assert old in src, f"Could not find Setup.Android.SDL2.in line in {recipe}"
-              patch = (
-                  old + "\n"
-                  '        setup_template = setup_template.replace(\n'
-                  '            "surface src_c/surface.c",\n'
-                  '            "surface src_c/simd_blitters_sse2.c src_c/simd_blitters_avx2.c src_c/surface.c",\n'
-                  '        )\n'
-                  '        assert "simd_blitters_sse2.c" in setup_template, "SIMD blitter patch did not match Setup.Android.SDL2.in"'
-              )
-              recipe.write_text(src.replace(old, patch, 1), encoding="utf-8")
-              print("Patched p4a pygame recipe with simd_blitters_sse2.c + simd_blitters_avx2.c.")
-          else:
-              print("p4a pygame SIMD blitter patch already present in recipe.")
-
-          # Inspect any cached installed pygame surface.so; purge pygame build + python-installs + dists if stale
           need_rebuild = False
           installed_surfaces = list(Path(".buildozer/android/platform").glob("build-*/build/python-installs/*/*/pygame/surface*.so"))
           for so in installed_surfaces:

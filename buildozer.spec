@@ -8,7 +8,7 @@ package.domain = com.retsardco
 # Source directory and packaging filters
 source.dir = .
 source.include_exts = py,png,jpg,ogg,json,ttf
-source.exclude_dirs = tests, bin, .git, .github, docs, __pycache__, .buildozer
+source.exclude_dirs = tests, bin, .git, .github, docs, __pycache__, .buildozer, p4a-recipes
 source.exclude_patterns = save_data.json, *.pyc, *.pyo, *.wav, *.ico
 
 # Version (numeric_version is auto-incremented by GitHub Actions for seamless in-place APK upgrades)
@@ -41,6 +41,7 @@ android.permissions = INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE
 # Cython 0.29.36, NumPy 1.22.3, SDL2 2.28.5, and recommended NDK 25b (no Meson/PEP517 isolation).
 p4a.bootstrap = sdl2
 p4a.branch = v2024.01.21
+p4a.local_recipes = ./p4a-recipes
 
 [buildozer]
 log_level = 2
