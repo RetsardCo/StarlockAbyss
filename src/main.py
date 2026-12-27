@@ -536,7 +536,7 @@ class StarlockAbyssApp:
             sdef = SHARD_EXCLUSIVE_SHIPS.get(sid)
             owned = self.save_data.setdefault("owned_ships", {})
             if sdef and sid not in owned:
-                scost = int(sdef.get("shard_cost", 40))
+                scost = int(sdef.get("shard_cost", 120))
                 if self.save_data.get("sovereign_shards", 0) >= scost:
                     self.save_data["sovereign_shards"] -= scost
                     owned[sid] = {

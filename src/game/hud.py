@@ -1640,7 +1640,7 @@ class HUD:
                 pin_lbl = f"BAY #{disp.index(sid)+1}" if is_pinned else "+ BAY"
                 self._button(pin_btn, pin_lbl, "toggle_display_ship", sid, config.UI_GOLD if is_pinned else config.UI_MUTED, mouse_pos, disabled=(not is_pinned and len(disp) >= 6))
             elif is_shard_excl:
-                scost = int(SHARD_EXCLUSIVE_SHIPS[sid].get("shard_cost", 40))
+                scost = int(SHARD_EXCLUSIVE_SHIPS[sid].get("shard_cost", 120))
                 btn = pygame.Rect(card.x + 8, card.bottom - 31, card.w - 16, 24)
                 self._button(btn, f"CRAFT ({scost} SHARDS)", "craft_shard_ship", sid, (255, 92, 188), mouse_pos, disabled=(shards < scost))
             else:

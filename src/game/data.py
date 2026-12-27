@@ -1042,14 +1042,14 @@ SHIP_ROLE_MAP: dict[str, str] = {
 # 2 Exclusive Non-Gacha Ships craftable ONLY with Sovereign Shards from Hunt / Endless!
 SHARD_EXCLUSIVE_SHIPS: dict[str, dict] = {
     "aegis_prime": {
-        "id": "aegis_prime", "name": "AEGIS-PRIME", "short": "AEGIS-PR", "tier": "SSR", "rarity_stars": 5, "base_stars": 5, "shard_cost": 40,
+        "id": "aegis_prime", "name": "AEGIS-PRIME", "short": "AEGIS-PR", "tier": "SSR", "rarity_stars": 5, "base_stars": 5, "shard_cost": 120,
         "role": "VANGUARD", "wingmate_role": "TANK", "subtitle": "FORTRESS BASTION (SHARD EXCLUSIVE)",
         "hp": 240, "speed": 318.0, "damage": 22.0, "fire_rate": 3.6, "crit": 0.14, "armor": 0.24,
         "passive_name": "CITADEL BULWARK", "passive_short": "Auto-Barrier 7s + Reflect", "passive_desc": "Auto-Barrier every 7s + reflects blocked shots.",
         "ult_name": "AEGIS DOME", "ult_short": "Erase Bullets +3 Shield", "ult_desc": "Erases all hostile bullets & grants +3 Shield + 5s Invuln Burst.",
     },
     "chronos_zero": {
-        "id": "chronos_zero", "name": "CHRONOS-ZERO", "short": "CHRONO-0", "tier": "SSR", "rarity_stars": 5, "base_stars": 5, "shard_cost": 40,
+        "id": "chronos_zero", "name": "CHRONOS-ZERO", "short": "CHRONO-0", "tier": "SSR", "rarity_stars": 5, "base_stars": 5, "shard_cost": 120,
         "role": "SUPPORT", "wingmate_role": "SUPPORT", "subtitle": "TEMPORAL MEDIC (SHARD EXCLUSIVE)",
         "hp": 190, "speed": 355.0, "damage": 20.0, "fire_rate": 4.1, "crit": 0.16, "armor": 0.12,
         "passive_name": "CHRONO REPAIR", "passive_short": "+4% HP/5s + 30% Slow", "passive_desc": "Restores +4% HP every 5s & slows nearby enemies 30%.",
