@@ -122,23 +122,44 @@ class SoundEngine:
         self._load_custom_audio()
 
     def _load_custom_audio(self) -> None:
+        import sys
         from src.config import resource_path
-        root = resource_path("assets")
-        sfx_dir = root / "sfx"
-        bgm_dir = root / "bgm"
-        sfx_dir.mkdir(parents=True, exist_ok=True)
-        bgm_dir.mkdir(parents=True, exist_ok=True)
-        for ext in ("*.wav", "*.ogg", "*.mp3"):
-            for fp in sorted(sfx_dir.glob(ext)):
+
+        roots: list[Path] = []
+        if getattr(sys, "frozen", False):
+            # Prefer external assets/ right beside StarlockAbyss.exe so custom BGM/SFX load instantly
+            roots.append(Path(sys.executable).resolve().parent / "assets")
+        roots.append(resource_path("assets"))
+
+        seen_bgm: set[Path] = set()
+        for root in roots:
+            sfx_dir = root / "sfx"
+            bgm_dir = root / "bgm"
+            if not getattr(sys, "frozen", False):
                 try:
-                    self.sounds[fp.stem.lower()] = pygame.mixer.Sound(str(fp))
+                    sfx_dir.mkdir(parents=True, exist_ok=True)
+                    bgm_dir.mkdir(parents=True, exist_ok=True)
                 except Exception:
                     pass
-            for fp in sorted(bgm_dir.glob(ext)):
-                stem = fp.stem.lower()
-                # Group numbered tracks (e.g. combat_1, combat_2, combat_3 -> 'combat'; hub_1..3 -> 'hub')
-                group = re.sub(r"[_\-\s]*\d+$", "", stem) or stem
-                self.bgm_playlists.setdefault(group, []).append(fp)
+            for ext in ("*.wav", "*.ogg", "*.mp3"):
+                if sfx_dir.is_dir():
+                    for fp in sorted(sfx_dir.glob(ext)):
+                        try:
+                            key = fp.stem.lower()
+                            if key not in self.sounds:
+                                self.sounds[key] = pygame.mixer.Sound(str(fp))
+                        except Exception:
+                            pass
+                if bgm_dir.is_dir():
+                    for fp in sorted(bgm_dir.glob(ext)):
+                        r_fp = fp.resolve()
+                        if r_fp in seen_bgm:
+                            continue
+                        seen_bgm.add(r_fp)
+                        stem = fp.stem.lower()
+                        # Group numbered tracks (e.g. combat_1..3 -> 'combat'; hub_1..3 -> 'hub')
+                        group = re.sub(r"[_\-\s]*\d+$", "", stem) or stem
+                        self.bgm_playlists.setdefault(group, []).append(fp)
         # Also keep procedural 'pvp' fallback pointing to boss/combat if pvp.wav is absent
         if "pvp" not in self.bgm_tracks and "boss" in self.bgm_tracks:
             self.bgm_tracks["pvp"] = self.bgm_tracks["boss"]

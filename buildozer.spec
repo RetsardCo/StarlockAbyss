@@ -8,7 +8,7 @@ package.domain = com.retsardco
 # Source directory and packaging filters
 source.dir = .
 source.include_exts = py,png,jpg,ogg,json,ttf
-source.exclude_dirs = tests, bin, .git, .github, docs, __pycache__, .buildozer, assets/bgm
+source.exclude_dirs = tests, bin, .git, .github, docs, __pycache__, .buildozer
 source.exclude_patterns = save_data.json, *.pyc, *.pyo, *.wav, *.ico
 
 # Version (numeric_version is auto-incremented by GitHub Actions for seamless in-place APK upgrades)
