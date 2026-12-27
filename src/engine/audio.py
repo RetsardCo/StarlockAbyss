@@ -113,13 +113,17 @@ class SoundEngine:
         pentatonic = [587.33, 698.46, 783.99, 880.00, 1046.50, 1174.66, 1396.91, 1567.98]
         self.shard_notes = [self._make_chime(f, 0.14, 0.20) for f in pentatonic]
 
-        # 6. Three seamless dynamic BGM tracks
-        self.bgm_tracks["hub"] = self._make_hub_bgm()
-        self.bgm_tracks["combat"] = self._make_combat_bgm()
-        self.bgm_tracks["boss"] = self._make_boss_bgm()
-
-        # 7. Auto-discover custom Foley SFX (assets/sfx/) and numbered BGM playlists (assets/bgm/)
+        # 6. Auto-discover custom Foley SFX (assets/sfx/) and numbered BGM playlists (assets/bgm/) first
         self._load_custom_audio()
+
+        # 7. Synthesize procedural fallback BGM only for moods that have no custom OGG/MP3/WAV tracks
+        # (saves startup time and ~40 MB peak RAM on Android 4 GB devices)
+        if not self.bgm_playlists.get("hub"):
+            self.bgm_tracks["hub"] = self._make_hub_bgm()
+        if not self.bgm_playlists.get("combat"):
+            self.bgm_tracks["combat"] = self._make_combat_bgm()
+        if not self.bgm_playlists.get("boss"):
+            self.bgm_tracks["boss"] = self._make_boss_bgm()
 
     def _load_custom_audio(self) -> None:
         import sys

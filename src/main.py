@@ -81,7 +81,12 @@ def _create_sdl_window(width: int, height: int, fullscreen: bool = False) -> pyg
     is_real_android = config.IS_ANDROID and os.environ.get("STARLOCK_ANDROID_SIM", "0") != "1"
     if is_real_android:
         # Adopt native device screen size edge-to-edge on Android 10+ phones & tablets
-        return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        for args in (((0, 0), pygame.FULLSCREEN), ((0, 0), 0), ((1280, 720), 0)):
+            try:
+                return pygame.display.set_mode(args[0], args[1])
+            except Exception:
+                continue
+        return pygame.display.set_mode((0, 0))
     _apply_pre_window_icon()
     flags = pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE
     surf = pygame.display.set_mode((width, height), flags)
@@ -202,6 +207,7 @@ class StarlockAbyssApp:
                 and self.world.pending_anomaly is None
                 and self.world.pending_mutator is None
                 and getattr(self.world, "pending_team_buff", None) is None
+                and not getattr(self.world, "pending_hunt_continue", False)
                 and self.world.cutscene_timer <= 0.0
             )
         return False
@@ -374,9 +380,15 @@ class StarlockAbyssApp:
                 coop_session=self.coop,
             )
             sq = self.coop.player_count
-            sub = f"{sq}-PILOT CO-OP SQUAD DROP" if sq > 1 else "SOVEREIGN BOUNTY DROP"
+            sub = f"{sq}-PILOT CO-OP SQUAD DROP" if sq > 1 else "CONTINUOUS 5-BOSS CAMPAIGN"
             self.hud.start_warp_drop_cinematic("SOVEREIGN HUNT", sub, config.UI_GOLD, self.save_data, squad_count=sq)
             self.sound.play("warp_drop", 0.95)
+        elif action == "hunt_continue":
+            self.world.continue_hunt_next_loop()
+            self.sound.play("warp_drop", 0.95)
+        elif action == "hunt_extract":
+            self.world.extract_hunt()
+            self.sound.play("level_up", 0.92)
         elif action == "launch_endless":
             self.state = "COMBAT"
             self.active_modal = None
@@ -931,7 +943,12 @@ class StarlockAbyssApp:
                         self.state = "MODAL"
                         self.sound.play("ui_click", 0.85)
                 elif not self.settings_open and self.state == "COMBAT":
-                    if getattr(self.world, "pending_team_buff", None):
+                    if getattr(self.world, "pending_hunt_continue", False):
+                        if event.key in (pygame.K_1, pygame.K_RETURN):
+                            self.world.continue_hunt_next_loop()
+                        elif event.key in (pygame.K_2, pygame.K_ESCAPE):
+                            self.world.extract_hunt()
+                    elif getattr(self.world, "pending_team_buff", None):
                         if event.key in (pygame.K_1, pygame.K_2, pygame.K_3):
                             self.world.apply_team_buff(event.key - pygame.K_1)
                     elif self.world.pending_anomaly:
@@ -1097,6 +1114,7 @@ class StarlockAbyssApp:
             and self.world.pending_anomaly is None
             and self.world.pending_mutator is None
             and getattr(self.world, "pending_team_buff", None) is None
+            and not getattr(self.world, "pending_hunt_continue", False)
             and self.world.cutscene_timer <= 0.0
         )
         if not config.IS_ANDROID:

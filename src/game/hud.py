@@ -975,7 +975,7 @@ class HUD:
             rm_m, rm_s = divmod(int(world.run_time), 60)
             role_k = SHIP_ROLE_MAP.get(p.ship_id, "ASSASSIN")
             role_d = SHIP_ROLES.get(role_k, SHIP_ROLES["ASSASSIN"])
-            mode_lbl = f"HUNT {world.hunt_stage}/10" if getattr(world, "sovereign_hunt_mode", False) else (f"LOOP {getattr(world, 'endless_loop', 1)}" if world.endless_mode else f"ORBIT {world.dungeon.orbit_code}")
+            mode_lbl = f"HUNT L{getattr(world, 'hunt_loop', 1)} {min(5, getattr(world, 'hunt_stage', 0) + 1)}/5 ({world.dungeon.orbit_code})" if getattr(world, "sovereign_hunt_mode", False) else (f"LOOP {getattr(world, 'endless_loop', 1)}" if world.endless_mode else f"ORBIT {world.dungeon.orbit_code}")
             self.surface.blit(self.f_bold.render(f"{mode_lbl}  |  {rm_m:02d}:{rm_s:02d}", True, config.UI_GOLD), (rpanel.x + 14, rpanel.y + 10))
             rp_pill = pygame.Rect(rpanel.right - 118, rpanel.y + 8, 104, 20)
             pygame.draw.rect(self.surface, (*role_d["col"], 38), rp_pill, border_radius=6)
@@ -1143,7 +1143,7 @@ class HUD:
         if mode == "endless":
             stage_txt = f"ENDLESS ABYSS  //  LOOP {ar.get('endless_loop', 1)}  ({diff_nm})"
         elif mode == "hunt":
-            stage_txt = f"SOVEREIGN HUNT  //  STAGE {int(ar.get('hunt_stage', 0)) + 1}/10  ({diff_nm})"
+            stage_txt = f"SOVEREIGN HUNT  //  LOOP {int(ar.get('hunt_loop', 1))} BOSS {min(5, int(ar.get('hunt_stage', 0)) + 1)}/5  ({diff_nm})"
         else:
             sec_i = max(0, min(len(SECTORS) - 1, int(ar.get("sector_idx", 0))))
             stage_txt = f"{SECTORS[sec_i]['name']}  //  ORBIT {ar.get('orbit', 1)}  ({diff_nm})"
@@ -2578,16 +2578,17 @@ class HUD:
         # Top-right Connected-Room Mini-Map WITH PULSING PLAYER DOT INDICATOR!
         mm = pygame.Rect(self.width - 184 - sx_pad, 16, 168, 130)
         is_hunt = getattr(world, "sovereign_hunt_mode", False)
-        self._panel(mm, border_col=config.UI_CRIMSON if (world.is_open_boss_arena or is_hunt) else world.sector["accent_ui"], fill=(10, 14, 24, 215), radius=10)
+        mm_accent = config.UI_CRIMSON if (world.is_open_boss_arena or (is_hunt and getattr(world, "hunt_loop", 1) > 1)) else (config.UI_GOLD if is_hunt else world.sector["accent_ui"])
+        self._panel(mm, border_col=mm_accent, fill=(10, 14, 24, 215), radius=10)
         if is_hunt:
-            mm_lbl = f"HUNT STAGE {getattr(world, 'hunt_stage', 1)}/10"
+            mm_lbl = f"HUNT L{getattr(world, 'hunt_loop', 1)} {min(5, getattr(world, 'hunt_stage', 0) + 1)}/5 | {world.dungeon.orbit_code}"
         elif world.endless_mode:
             mm_lbl = f"ABYSS LOOP {getattr(world, 'endless_loop', 1)}"
         elif world.is_open_boss_arena:
             mm_lbl = f"OPEN SPACE | {world.dungeon.orbit_code}"
         else:
             mm_lbl = f"ORBIT {world.dungeon.orbit_code} ({world.dungeon.orbit}/{world.dungeon.total_orbits})"
-        self.surface.blit(self.f_small.render(mm_lbl, True, config.UI_CRIMSON if (world.is_open_boss_arena or is_hunt) else world.sector["accent_ui"]), (mm.x + 10, mm.y + 7))
+        self.surface.blit(self.f_small.render(mm_lbl, True, mm_accent), (mm.x + 10, mm.y + 7))
 
         # Mini Settings Gear button right beside minimap
         set_r = pygame.Rect(mm.x - 42, 16, 34, 34)
@@ -2596,13 +2597,10 @@ class HUD:
         self.buttons.append((set_r, "open_settings", None))
 
         mcx, mcy = mm.centerx, mm.centery + 8
-        if world.endless_mode or is_hunt:
+        if world.endless_mode:
             # Open-Space Multi-Boss Tactical Radar centered on player!
-            if is_hunt:
-                sub_lbl = f"SHARDS +{getattr(world, 'shards_earned', 0)}"
-            else:
-                best_lp = max(getattr(world, "endless_loop", 1), world.save_data.get("endless_best_loop", 0))
-                sub_lbl = f"BOSSES:{len(world._all_bosses())} BEST L{best_lp}"
+            best_lp = max(getattr(world, "endless_loop", 1), world.save_data.get("endless_best_loop", 0))
+            sub_lbl = f"BOSSES:{len(world._all_bosses())} BEST L{best_lp}"
             self.surface.blit(self.f_small.render(sub_lbl, True, (255, 92, 188)), (mm.x + 10, mm.y + 22))
             pygame.draw.circle(self.surface, (68, 42, 82), (mcx, mcy + 6), 36, 1)
             for e in world.enemies[:24]:
@@ -2731,7 +2729,9 @@ class HUD:
                 icons.draw_stat_bar(self.surface, ebr.x + 8, ebr.y + 13, ebr.w - 16, 6, eb.hp / max(1.0, eb.max_hp), _rainbow_col(world.time_sec) if e_rb else config.UI_VIOLET)
                 self.surface.blit(self.f_small.render(f"{eb.name} (P{eb.phase})", True, config.UI_TEXT), (ebr.x + 10, ebr.y + 1))
 
-        if getattr(world, "pending_team_buff", None):
+        if getattr(world, "pending_hunt_continue", False):
+            self._draw_hunt_continue_overlay(world, mouse_pos)
+        elif getattr(world, "pending_team_buff", None):
             self._draw_team_buff_overlay(world.pending_team_buff, mouse_pos)
         elif world.pending_anomaly:
             self._draw_anomaly_overlay(world.pending_anomaly, mouse_pos)
@@ -2936,12 +2936,63 @@ class HUD:
             self._draw_wrapped_center(b.get("short", ""), self.f_small, config.UI_GOLD, r.centerx, r.y + 158, r.w - 32, 18)
             self._button(pygame.Rect(r.x + 18, r.bottom - 50, r.w - 36, 34), "SELECT BUFF", "pick_team_buff", i, bc, mouse_pos)
 
+    def _draw_hunt_continue_overlay(self, world: GameWorld, mouse_pos: tuple[int, int]) -> None:
+        dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        dim.fill((5, 7, 16, 214))
+        self.surface.blit(dim, (0, 0))
+
+        cur_loop = max(1, int(getattr(world, "hunt_loop", 1)))
+        nxt_loop = cur_loop + 1
+        nxt_mul = 2 ** (nxt_loop - 1)
+        box_w, box_h = 640, 340
+        rect = pygame.Rect(self.width // 2 - box_w // 2, self.height // 2 - box_h // 2, box_w, box_h)
+        self._panel(rect, border_col=config.UI_GOLD, fill=(14, 18, 34, 248), radius=14)
+
+        hdr = self.f_h1.render(f"HUNT LOOP {cur_loop} CLEARED!", True, config.UI_GOLD)
+        self.surface.blit(hdr, hdr.get_rect(center=(rect.centerx, rect.y + 42)))
+        sub = self.f_bold.render("ALL 5 CAMPAIGN SOVEREIGNS DEFEATED", True, config.UI_MINT)
+        self.surface.blit(sub, sub.get_rect(center=(rect.centerx, rect.y + 76)))
+
+        stat_box = pygame.Rect(rect.x + 28, rect.y + 104, rect.w - 56, 86)
+        self._panel(stat_box, border_col=(62, 78, 118), fill=(10, 14, 26, 240), radius=10)
+        s1 = self.f_bold.render(
+            f"BOSSES SLAIN: {getattr(world, 'hunt_bosses_slain', 5)}   |   SHARDS BANKED: +{getattr(world, 'shards_earned', 0)}",
+            True, (255, 132, 210),
+        )
+        self.surface.blit(s1, s1.get_rect(center=(stat_box.centerx, stat_box.y + 28)))
+        s2 = self.f_small.render(
+            f"LOOP {nxt_loop} ESCALATION: {nxt_mul}X ENEMIES, {min(4, nxt_mul)}X SIMULTANEOUS BOSSES & {nxt_mul}X DIFFICULTY",
+            True, config.UI_ORANGE,
+        )
+        self.surface.blit(s2, s2.get_rect(center=(stat_box.centerx, stat_box.y + 58)))
+
+        btn_w = (rect.w - 72) // 2
+        btn_y = rect.bottom - 94
+        self._button(
+            pygame.Rect(rect.x + 28, btn_y, btn_w, 58),
+            f"CONTINUE HUNT (LOOP {nxt_loop}  {nxt_mul}X)",
+            "hunt_continue",
+            None,
+            config.UI_CRIMSON,
+            mouse_pos,
+        )
+        self._button(
+            pygame.Rect(rect.x + 44 + btn_w, btn_y, btn_w, 58),
+            "CLAIM VICTORY & EXTRACT",
+            "hunt_extract",
+            None,
+            config.UI_MINT,
+            mouse_pos,
+        )
+        hint = self.f_small.render("[1] Continue Loop (Keep All Upgrades)   |   [2] Extract & Bank Rewards", True, config.UI_MUTED)
+        self.surface.blit(hint, hint.get_rect(center=(rect.centerx, rect.bottom - 18)))
+
     def _draw_mode_portal_modal(
         self, mode_key: str, save_data: dict, selected_mods: set[str], coop_session: object | None, mouse_pos: tuple[int, int],
     ) -> None:
         is_hunt = (mode_key == "sovereign_hunt")
         accent = config.UI_CRIMSON if is_hunt else (255, 92, 188)
-        title = "SOVEREIGN HUNT  —  ALL-BOSSES GAUNTLET" if is_hunt else "ENDLESS ABYSS  —  BORDERLESS MULTI-BOSS LOOPS"
+        title = "SOVEREIGN HUNT  —  CONTINUOUS 5-BOSS CAMPAIGN" if is_hunt else "ENDLESS ABYSS  —  BORDERLESS MULTI-BOSS LOOPS"
         rect = self._modal_frame(title, mode_key, accent, save_data, mouse_pos)
 
         # Left Panel: 12 Clickable Icon Modifier Tiles (4x3 Grid, Icons > Texts!)
@@ -2983,9 +3034,9 @@ class HUD:
 
         if is_hunt:
             b_lines = [
-                ("10-STAGE BOSS GAUNTLET", config.UI_GOLD),
-                ("Alternates Mini-Boss & Final Boss", config.UI_TEXT),
-                ("Team Buff Draft after every stage", config.UI_CYAN),
+                ("CONTINUOUS 5-SECTOR CAMPAIGN", config.UI_GOLD),
+                ("Room-by-room dungeons -> all 5 Final Bosses", config.UI_TEXT),
+                ("Continue after 5th Boss: 2x Enemies & Bosses", config.UI_CYAN),
                 (f"CLEARS: {save_data.get('hunt_clears', 0)}  |  BEST: {save_data.get('hunt_best_time', 0.0):.0f}s", config.UI_MINT),
             ]
         else:
@@ -3101,7 +3152,9 @@ class HUD:
 
         is_hunt = getattr(world, "sovereign_hunt_mode", False)
         if is_hunt:
-            hdr_txt = "SOVEREIGN HUNT CLEARED" if world.run_victory else f"SOVEREIGN HUNT STAGE {getattr(world, 'hunt_stage', 1)}/10"
+            hl = getattr(world, "hunt_loop", 1)
+            hs = min(5, getattr(world, "hunt_stage", 0) + 1)
+            hdr_txt = f"SOVEREIGN HUNT LOOP {hl} CLEARED" if world.run_victory else f"SOVEREIGN HUNT L{hl} BOSS {hs}/5"
         elif world.endless_mode:
             hdr_txt = f"ENDLESS ABYSS  —  LOOP {getattr(world, 'endless_loop', 1)}"
         elif world.daily_mode:

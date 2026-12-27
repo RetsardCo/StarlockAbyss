@@ -196,6 +196,9 @@ class GameWorld:
         self._coop_net_send_t: float = 0.0
         self.sovereign_hunt_mode: bool = False
         self.hunt_stage: int = 0
+        self.hunt_loop: int = 1
+        self.hunt_bosses_slain: int = 0
+        self.pending_hunt_continue: bool = False
         self.endless_loop: int = 1
         self.endless_boss_idx: int = 0
         self.endless_phase: int = 0
@@ -317,6 +320,9 @@ class GameWorld:
         self.endless_mode = False
         self.sovereign_hunt_mode = False
         self.hunt_stage = 0
+        self.hunt_loop = 1
+        self.hunt_bosses_slain = 0
+        self.pending_hunt_continue = False
         self.endless_loop = 1
         self.endless_boss_idx = 0
         self.endless_phase = 0
@@ -423,37 +429,69 @@ class GameWorld:
         sec_idx = seed_val % len(SECTORS)
         self.start_run(sec_idx, ascension_heat=max(1, ascension_heat), daily_seed=seed_val, daily_date=today)
 
-    def start_sovereign_hunt(self, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None, coop_session: object | None = None) -> None:
-        """Launch SOVEREIGN HUNT: All-Bosses gauntlet alternating Mini-Boss (Team Buffs) & Final Bosses (Major Buffs) for Sovereign Shards!"""
-        self.start_run(0, ascension_heat=0, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players, coop_session=coop_session)
-        self.sovereign_hunt_mode = True
-        self.is_open_boss_arena = True
-        self.hunt_stage = 0
-        self.endless_wave_delay = 0.5
-        self._show_banner(f"SOVEREIGN HUNT  |  SHARD MULT x{self._shard_multiplier():.2f}", config.UI_ORANGE, 2.6)
+    HUNT_SECTOR_SEQUENCE: tuple[int, ...] = (0, 1, 3, 6, 9)
 
-    def _spawn_hunt_stage(self) -> None:
-        boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
-        tier_i = self.hunt_stage // 2
-        if tier_i >= len(boss_cycle):
-            self._finish_run(victory=True)
+    def start_sovereign_hunt(self, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None, coop_session: object | None = None) -> None:
+        """Launch SOVEREIGN HUNT: Continuous 5-Sector room-by-room Campaign hunting all 5 Final Bosses, with optional 2x Loop continuation!"""
+        first_sec = self.HUNT_SECTOR_SEQUENCE[0]
+        self.start_run(first_sec, ascension_heat=0, difficulty_idx=difficulty_idx, modifiers=modifiers, coop_players=coop_players, coop_session=coop_session)
+        self.sovereign_hunt_mode = True
+        self.is_open_boss_arena = False
+        self.hunt_stage = 0
+        self.hunt_loop = 1
+        self.hunt_bosses_slain = 0
+        self.pending_hunt_continue = False
+        self._show_banner(f"SOVEREIGN HUNT  —  LOOP 1  |  BOSS 1/5: {self.sector['name']}", config.UI_GOLD, 2.8)
+
+    def _advance_hunt_sector(self) -> None:
+        """Warp player into the starting room of the next Campaign sector in Sovereign Hunt, keeping all upgrades."""
+        sec_idx = self.HUNT_SECTOR_SEQUENCE[self.hunt_stage % len(self.HUNT_SECTOR_SEQUENCE)]
+        self.dungeon = SpaceDungeon(sec_idx, orbit=1)
+        self.sector = SECTORS[sec_idx]
+        self.player.x, self.player.y = 0.0, 0.0
+        self.player.vx, self.player.vy = 0.0, 0.0
+        self.player.trail.clear()
+        self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.25)
+        self.bullets.clear()
+        self.lances.clear()
+        self.pickups.clear()
+        self.singularities.clear()
+        self.hazards.clear()
+        self.enemies.clear()
+        self.boss = None
+        self.extra_bosses.clear()
+        self.is_open_boss_arena = False
+        self.is_miniboss = False
+        self.orbit_portal_active = False
+        self.room_pedestal = None
+        self.pending_wave_delay = 0.0
+        self.portal_lock_timer = 1.1
+        self.cam.add_shockwave(0.0, 0.0, 0.09, 2.2)
+        self.cam.add_shake(8.0)
+        self.sound.play("level_up", 0.95)
+        self.sound.set_bgm("combat")
+        mul = 2 ** (self.hunt_loop - 1)
+        lp_tag = f"LOOP {self.hunt_loop} ({mul}X)" if self.hunt_loop > 1 else "LOOP 1"
+        self._show_banner(f"HUNT {lp_tag}  —  BOSS {self.hunt_stage + 1}/5: {self.sector['name']}", config.UI_GOLD, 2.8)
+
+    def continue_hunt_next_loop(self) -> None:
+        """Player chose to continue Sovereign Hunt after defeating all 5 bosses: double enemies, bosses & difficulty!"""
+        if not self.sovereign_hunt_mode or not self.pending_hunt_continue:
             return
-        is_mb = (self.hunt_stage % 2 == 0)
-        bid = boss_cycle[tier_i]
-        self.is_miniboss = is_mb
-        scale = 0.72 + tier_i * 0.24
-        self._spawn_boss(bid, is_miniboss=is_mb, extra_scale=scale)
-        if self.boss is not None:
-            self.boss.x = self.player.x
-            self.boss.y = self.player.y + 340.0
-            self.cutscene_max = 1.85
-            self.cutscene_timer = 1.85
-            tag = f"HUNT {self.hunt_stage + 1}/10  —  VANGUARD" if is_mb else f"HUNT {self.hunt_stage + 1}/10  —  SOVEREIGN"
-            self.cutscene_title = f"{tag}: {self.boss.name}"
-            self.cutscene_sub = self.boss.subtitle
-            self.sound.set_bgm("boss")
-            self.sound.play("cutscene_boom", 0.95)
-            self._show_banner(self.cutscene_title, config.UI_ORANGE if is_mb else config.UI_CRIMSON, 2.4)
+        self.pending_hunt_continue = False
+        self.hunt_loop += 1
+        self.hunt_stage = 0
+        self._advance_hunt_sector()
+        self.save_active_run_checkpoint()
+        mul = 2 ** (self.hunt_loop - 1)
+        self._show_banner(f"HUNT LOOP {self.hunt_loop}  —  {mul}X ENEMIES, BOSSES & DIFFICULTY!", config.UI_CRIMSON, 3.0)
+
+    def extract_hunt(self) -> None:
+        """Player chose to extract & claim victory after completing a 5-boss Hunt cycle."""
+        if not self.sovereign_hunt_mode:
+            return
+        self.pending_hunt_continue = False
+        self._finish_run(victory=True)
 
     def start_endless(self, ascension_heat: int = 0, modifiers: set[str] | list[str] | None = None, coop_players: int = 1, difficulty_idx: int | None = None, coop_session: object | None = None) -> None:
         """Launch ENDLESS ABYSS: Infinite looping full run (Combat Room -> Vanguard Semi-Boss -> Loop-N Simultaneous Final Bosses) with all power intact!"""
@@ -709,9 +747,14 @@ class GameWorld:
                 label, col = f"HOSTILE CHAMBER  |  ORBIT {self.dungeon.orbit_code}", config.UI_CYAN
             self._spawn_room_hazards()
             first_wave = list(room.waves.pop(0) if room.waves else list(room.squad))
+            if self.sovereign_hunt_mode and self.hunt_loop > 1 and first_wave:
+                hunt_mul = 2 ** (self.hunt_loop - 1)
+                target_cnt = min(28, len(first_wave) * hunt_mul)
+                if target_cnt > len(first_wave):
+                    first_wave.extend(random.choices(first_wave, k=target_cnt - len(first_wave)))
             if "mod_big_swarm" in self.active_modifiers and first_wave:
                 extra_cnt = max(1, int(round(len(first_wave) * 0.6)))
-                first_wave.extend(random.choices(first_wave, k=extra_cnt))
+                first_wave.extend(random.choices(first_wave, k=min(12, extra_cnt)))
             counter_note = self._apply_module_counters(first_wave)
             if counter_note:
                 label = f"{label}  |  {counter_note}"
@@ -810,9 +853,12 @@ class GameWorld:
         # Smooth Early Curve: Orbit-1 is snappier without modules (1.12x), scaling steeper on Orbits 2-5!
         orbit_base = 1.12 if self.dungeon.orbit == 1 else (1.28 + (self.dungeon.orbit - 2) * 0.16)
         endless_hp = (1.0 + (self.endless_loop - 1) * 0.85 + self.endless_boss_idx * 0.14) if self.endless_mode else 1.0
+        hunt_hp = float(2 ** (self.hunt_loop - 1)) if (self.sovereign_hunt_mode and self.hunt_loop > 1) else 1.0
         if self.endless_mode:
             heat_spd *= (1.0 + (self.endless_loop - 1) * 0.08)
-        hp = spec["hp"] * sec_scale * orbit_scale * heat_hp * orbit_base * endless_hp
+        elif self.sovereign_hunt_mode and self.hunt_loop > 1:
+            heat_spd *= (1.0 + min(0.45, (self.hunt_loop - 1) * 0.10))
+        hp = spec["hp"] * sec_scale * orbit_scale * heat_hp * orbit_base * endless_hp * hunt_hp
         rad = spec["radius"] * (1.45 if "mod_titan_hulls" in self.active_modifiers else 1.0)
         self.enemies.append(Enemy(
             x=x, y=y, kind=kind, hp=hp, max_hp=hp,
@@ -834,7 +880,8 @@ class GameWorld:
         # Final Bosses have 3 full HP bars (phase_bars_left=2) so each bar is 0.78x base -> 2.34x total effective HP!
         bar_mul = 0.85 if is_miniboss else 0.78
         mod_hp = (2.0 if "mod_x2_diff" in self.active_modifiers else 1.0) * (1.45 if "mod_titan_hulls" in self.active_modifiers else 1.0)
-        hp = spec["hp"] * sec_scale * bar_mul * (1.0 + self.ascension_heat * 0.24) * diff["hp_mul"] * self._coop_hp_mul() * mod_hp * extra_scale
+        hunt_hp = float(2 ** (self.hunt_loop - 1)) if (self.sovereign_hunt_mode and self.hunt_loop > 1) else 1.0
+        hp = spec["hp"] * sec_scale * bar_mul * (1.0 + self.ascension_heat * 0.24) * diff["hp_mul"] * self._coop_hp_mul() * mod_hp * hunt_hp * extra_scale
         bname = f"VANGUARD {spec['name']}" if is_miniboss else spec["name"]
         bsub = "VANGUARD MINI-BOSS" if is_miniboss else spec.get("subtitle", "PRIME GUARDIAN")
         b = Boss(
@@ -855,14 +902,29 @@ class GameWorld:
 
     def _spawn_boss(self, boss_id: str, is_miniboss: bool = False, extra_scale: float = 1.0) -> None:
         self.extra_bosses.clear()
-        self.boss = self._create_boss_instance(boss_id, is_miniboss=is_miniboss, x=0.0, y=185.0 if is_miniboss else 220.0, extra_scale=extra_scale)
+        base_y = 185.0 if is_miniboss else 220.0
+        boss_count = (2 ** (self.hunt_loop - 1)) if (self.sovereign_hunt_mode and self.hunt_loop > 1) else 1
         if "mod_double_boss" in self.active_modifiers:
+            boss_count += 1
+        boss_count = max(1, min(4, boss_count))
+        if boss_count == 1:
+            self.boss = self._create_boss_instance(boss_id, is_miniboss=is_miniboss, x=0.0, y=base_y, extra_scale=extra_scale)
+        else:
             boss_cycle = ["boss_helios", "boss_leviathan", "boss_kronos", "boss_seraph", "boss_archivist"]
-            alt_id = boss_cycle[(boss_cycle.index(boss_id) + 1) % len(boss_cycle)] if boss_id in boss_cycle else "boss_helios"
-            b2 = self._create_boss_instance(alt_id, is_miniboss=is_miniboss, x=240.0, y=220.0, extra_scale=extra_scale * 0.85)
-            b2.pattern_idx = 2
-            b2.attack_cd = 1.2
-            self.extra_bosses.append(b2)
+            base_idx = boss_cycle.index(boss_id) if boss_id in boss_cycle else 0
+            spread = 220.0 if boss_count == 2 else 175.0
+            for k in range(boss_count):
+                cur_id = boss_id if k == 0 else (boss_id if (self.sovereign_hunt_mode and self.hunt_loop > 1 and k == 1) else boss_cycle[(base_idx + k) % len(boss_cycle)])
+                bx = (k - (boss_count - 1) * 0.5) * spread
+                by = base_y + (26.0 if (k % 2 == 1) else 0.0)
+                sc = extra_scale if k == 0 else (extra_scale * (0.95 if self.sovereign_hunt_mode else 0.85))
+                inst = self._create_boss_instance(cur_id, is_miniboss=is_miniboss, x=bx, y=by, extra_scale=sc)
+                inst.pattern_idx = k * 2
+                inst.attack_cd = 0.65 + k * 0.50
+                if k == 0:
+                    self.boss = inst
+                else:
+                    self.extra_bosses.append(inst)
         if not is_miniboss:
             self.boss_fight_timer = 0.0
             self.boss_kill_time = 0.0
@@ -912,7 +974,7 @@ class GameWorld:
         if self.attract_mode:
             move_x, move_y, mouse_world, firing, dash_pressed, ult_pressed = self._attract_ai_controls()
         else:
-            if self.run_over or self.pending_draft is not None or self.pending_anomaly is not None or self.pending_mutator is not None or self.pending_team_buff is not None:
+            if self.run_over or self.pending_draft is not None or self.pending_anomaly is not None or self.pending_mutator is not None or self.pending_team_buff is not None or self.pending_hunt_continue:
                 return
             self.run_time += dt
             self._autosave_timer = getattr(self, "_autosave_timer", 0.0) + dt
@@ -3225,25 +3287,7 @@ class GameWorld:
                 self.save_active_run_checkpoint()
                 self._show_banner(f"LOOP {self.endless_loop} BEGINS! DIFFICULTY UP  +{shard_gain} SHARDS" if loop_done else f"SOVEREIGN SLAIN  +{shard_gain} SHARDS", config.UI_GOLD, 2.8)
                 return
-            # 2. SOVEREIGN HUNT ALL-BOSSES GAUNTLET
-            if self.sovereign_hunt_mode:
-                smul = self._shard_multiplier()
-                was_mb = self.is_miniboss
-                shard_gain = max(1, int(round((2 if was_mb else 5) * smul)))
-                self.shards_earned += shard_gain
-                self.aether_earned += int((55 if was_mb else 120) * self.player.gold_mul)
-                self.player.hp = min(self.player.max_hp, self.player.hp + self.player.max_hp * 0.25)
-                self.hunt_stage += 1
-                if self.hunt_stage >= 10:
-                    self.boss_kill_time = self.boss_fight_timer
-                    self._finish_run(victory=True)
-                    return
-                self.endless_wave_delay = 1.2
-                self.pending_team_buff = random.sample(TEAM_BUFFS, min(3, len(TEAM_BUFFS))) if was_mb else random.sample(MAJOR_TEAM_BUFFS, min(3, len(MAJOR_TEAM_BUFFS)))
-                self.save_active_run_checkpoint()
-                self._show_banner(f"STAGE {self.hunt_stage}/10 CLEARED  +{shard_gain} SHARDS", config.UI_GOLD, 2.4)
-                return
-            # 3. CAMPAIGN MINI-BOSS & FINAL BOSS
+            # 2. CAMPAIGN & SOVEREIGN HUNT MINI-BOSS
             if self.is_miniboss:
                 self.is_miniboss = False
                 self.minibosses_defeated += 1
@@ -3253,9 +3297,43 @@ class GameWorld:
                 self.aether_earned += int(45 * self.player.gold_mul)
                 self.pickups.append(Pickup(0.0, -70.0, 0.0, 0.0, "med", round(28.0 * self._diff_spec().get("heal_mul", 0.90), 1)))
                 self.sound.set_bgm("combat")
-                self._show_banner("MINI-BOSS SLAIN! WARP PORTAL OPEN", config.UI_GOLD, 2.6)
+                if self.sovereign_hunt_mode:
+                    shard_gain = max(1, int(round(2 * self._shard_multiplier() * self.hunt_loop)))
+                    self.shards_earned += shard_gain
+                    self.save_active_run_checkpoint()
+                    self._show_banner(f"MINI-BOSS SLAIN! +{shard_gain} SHARDS — WARP OPEN", config.UI_GOLD, 2.6)
+                else:
+                    self._show_banner("MINI-BOSS SLAIN! WARP PORTAL OPEN", config.UI_GOLD, 2.6)
                 self.pending_draft = self._build_draft_cards(from_miniboss=True)
                 return
+            # 3. SOVEREIGN HUNT FINAL BOSS (CONTINUOUS 5-CAMPAIGN PROGRESSION + LOOP PROMPT)
+            if self.sovereign_hunt_mode:
+                self.dungeon.current_room.cleared = True
+                smul = self._shard_multiplier()
+                shard_gain = max(2, int(round(5 * smul * self.hunt_loop)))
+                self.shards_earned += shard_gain
+                self.aether_earned += int(120 * self.player.gold_mul * self.hunt_loop)
+                bosses_codex = self.save_data.setdefault("codex", {}).setdefault("bosses_defeated", [])
+                if self.sector["boss_id"] not in bosses_codex:
+                    bosses_codex.append(self.sector["boss_id"])
+                self.hunt_bosses_slain += 1
+                self.hunt_stage += 1
+                if self.hunt_stage >= len(self.HUNT_SECTOR_SEQUENCE):
+                    self.boss_kill_time = self.boss_fight_timer
+                    self.bullets.clear()
+                    self.enemies.clear()
+                    self.hazards.clear()
+                    self.pending_hunt_continue = True
+                    self.sound.play("level_up", 0.95)
+                    self.save_active_run_checkpoint()
+                    self._show_banner(f"ALL 5 BOSSES SLAIN! +{shard_gain} SHARDS — CONTINUE OR EXTRACT?", config.UI_GOLD, 3.0)
+                    return
+                self._advance_hunt_sector()
+                self.pending_team_buff = random.sample(MAJOR_TEAM_BUFFS, min(3, len(MAJOR_TEAM_BUFFS)))
+                self.save_active_run_checkpoint()
+                self._show_banner(f"BOSS {self.hunt_stage}/5 SLAIN +{shard_gain} SHARDS — NEXT: {self.sector['name']}", config.UI_GOLD, 2.8)
+                return
+            # 4. CAMPAIGN FINAL BOSS
             self.dungeon.current_room.cleared = True
             self.boss_kill_time = self.boss_fight_timer
             self._finish_run(victory=True)
@@ -3344,7 +3422,12 @@ class GameWorld:
         p.combo_mult = max(1.0, min(8.0, round(1.0 + p.combo_count * (0.15 * p.combo_bonus), 2)))
         diff = self._diff_spec()
         mod_dmg = (1.5 if "mod_x2_diff" in self.active_modifiers else 1.0) * (1.55 if "mod_glass" in self.active_modifiers else 1.0)
-        loop_dmg = (1.0 + (self.endless_loop - 1) * 0.35) if self.endless_mode else 1.0
+        if self.endless_mode:
+            loop_dmg = 1.0 + (self.endless_loop - 1) * 0.35
+        elif self.sovereign_hunt_mode and self.hunt_loop > 1:
+            loop_dmg = float(2 ** (self.hunt_loop - 1))
+        else:
+            loop_dmg = 1.0
         dmg_scale = (1.0 + self.dungeon.sector_idx * 0.15 + (self.dungeon.orbit - 1) * 0.09 + self.ascension_heat * 0.10) * diff["dmg_mul"] * mod_dmg * loop_dmg
         dmg = max(max(8.0, raw_dmg * 0.35), raw_dmg * dmg_scale * (1.0 - p.armor))
 
@@ -3777,13 +3860,6 @@ class GameWorld:
                 else:
                     self._spawn_endless_wave()
             return
-        if self.sovereign_hunt_mode:
-            if not self.enemies and not self._all_bosses():
-                if self.endless_wave_delay > 0.0:
-                    self.endless_wave_delay -= dt
-                else:
-                    self._spawn_hunt_stage()
-            return
         if self.is_open_boss_arena:
             return
         room = self.dungeon.current_room
@@ -3795,7 +3871,12 @@ class GameWorld:
                 else:
                     self.pending_wave_delay -= dt
                     if self.pending_wave_delay <= 0.0:
-                        nxt_wave = room.waves.pop(0)
+                        nxt_wave = list(room.waves.pop(0))
+                        if self.sovereign_hunt_mode and self.hunt_loop > 1 and nxt_wave:
+                            hunt_mul = 2 ** (self.hunt_loop - 1)
+                            target_cnt = min(28, len(nxt_wave) * hunt_mul)
+                            if target_cnt > len(nxt_wave):
+                                nxt_wave.extend(random.choices(nxt_wave, k=target_cnt - len(nxt_wave)))
                         for kind in nxt_wave:
                             self._spawn_enemy(kind, edge_spawn=True)
                         self.sound.play("boss_warn", 0.55)
@@ -4014,7 +4095,7 @@ class GameWorld:
         ship_name = SHIPS.get(self.player.ship_id, {}).get("name", self.player.ship_id)
         top_mods = sorted(self.player.upgrades.items(), key=lambda kv: kv[1], reverse=True)[:4]
         mode_label = "ENDLESS ABYSS" if self.endless_mode else ("SOVEREIGN HUNT" if self.sovereign_hunt_mode else f"{self.sector['name']} ({diff['name']})")
-        orbit_lbl = f"LOOP {self.endless_loop}" if self.endless_mode else (f"HUNT {self.hunt_stage}/10" if self.sovereign_hunt_mode else self.dungeon.orbit_code)
+        orbit_lbl = f"LOOP {self.endless_loop}" if self.endless_mode else (f"HUNT L{self.hunt_loop} {min(5, self.hunt_stage)}/5" if self.sovereign_hunt_mode else self.dungeon.orbit_code)
         hist.insert(0, {
             "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "sector": mode_label,
@@ -4067,6 +4148,8 @@ class GameWorld:
             "endless_wave": int(self.endless_wave),
             "endless_bosses_slain": int(self.endless_bosses_slain),
             "hunt_stage": int(self.hunt_stage),
+            "hunt_loop": int(self.hunt_loop),
+            "hunt_bosses_slain": int(self.hunt_bosses_slain),
             "run_time": round(float(self.run_time), 2),
             "score": int(self.score),
             "kills": int(self.kills),
@@ -4159,8 +4242,17 @@ class GameWorld:
             self.endless_wave_delay = 0.6
         elif mode == "hunt":
             self.start_sovereign_hunt(modifiers=mods, coop_players=coop_n, difficulty_idx=diff_i, coop_session=coop_session)
-            self.hunt_stage = max(0, min(9, int(state.get("hunt_stage", 0))))
-            self.endless_wave_delay = 0.6
+            self.hunt_loop = max(1, int(state.get("hunt_loop", 1)))
+            self.hunt_stage = max(0, min(len(self.HUNT_SECTOR_SEQUENCE) - 1, int(state.get("hunt_stage", 0))))
+            self.hunt_bosses_slain = max(0, int(state.get("hunt_bosses_slain", 0)))
+            sec_i = self.HUNT_SECTOR_SEQUENCE[self.hunt_stage % len(self.HUNT_SECTOR_SEQUENCE)]
+            tgt_orbit = max(1, min(5, int(state.get("orbit", 1))))
+            self.dungeon = SpaceDungeon(sec_i, orbit=tgt_orbit)
+            self.sector = SECTORS[sec_i]
+            self.enemies.clear()
+            self.boss = None
+            self.extra_bosses.clear()
+            self.player.x, self.player.y = 0.0, 0.0
         else:
             sec_i = max(0, min(len(SECTORS) - 1, int(state.get("sector_idx", 0))))
             self.start_run(sec_i, ascension_heat=heat, difficulty_idx=diff_i, modifiers=mods, coop_players=coop_n, coop_session=coop_session)
