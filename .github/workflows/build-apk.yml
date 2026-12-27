@@ -77,8 +77,9 @@ jobs:
           path: |
             ~/.buildozer
             .buildozer
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          key: buildozer-simd-v2-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: |
+            buildozer-simd-v2-${{ runner.os }}-
             buildozer-${{ runner.os }}-
 
       - name: Restore Persistent Signing Keystore (Enables In-Place APK Updates!)
@@ -108,6 +109,46 @@ jobs:
             echo "Reusing cached persistent debug keystore — APK will upgrade cleanly in-place!"
           fi
 
+      - name: Patch p4a pygame recipe for SIMD blitters (fixes Android dlopen crash)
+        # Upstream kivy/python-for-android#3405: Setup.Android.SDL2.in omits
+        # simd_blitters_sse2.c and simd_blitters_avx2.c, leaving 25 undefined
+        # symbols in pygame/surface.so that crash Android at import time.
+        run: |
+          P4A_DIR=".buildozer/android/platform/python-for-android"
+          if [ ! -d "$P4A_DIR" ]; then
+            mkdir -p .buildozer/android/platform
+            git clone -b v2024.01.21 --single-branch https://github.com/kivy/python-for-android.git "$P4A_DIR"
+          fi
+          python - <<'PY'
+          import shutil
+          from pathlib import Path
+
+          recipe = Path(".buildozer/android/platform/python-for-android/pythonforandroid/recipes/pygame/__init__.py")
+          src = recipe.read_text(encoding="utf-8")
+          marker = "simd_blitters_sse2.c"
+          if marker not in src:
+              old = 'setup_template = open(join("buildconfig", "Setup.Android.SDL2.in")).read()'
+              if old not in src:
+                  old = "setup_template = open(join('buildconfig', 'Setup.Android.SDL2.in')).read()"
+              assert old in src, f"Could not find Setup.Android.SDL2.in line in {recipe}"
+              patch = (
+                  old + "\n"
+                  '        setup_template = setup_template.replace(\n'
+                  '            "surface src_c/surface.c",\n'
+                  '            "surface src_c/simd_blitters_sse2.c src_c/simd_blitters_avx2.c src_c/surface.c",\n'
+                  '        )'
+              )
+              recipe.write_text(src.replace(old, patch, 1), encoding="utf-8")
+              print("Patched p4a pygame recipe with simd_blitters_sse2.c + simd_blitters_avx2.c.")
+              # Force clean rebuild of pygame + dists while keeping Python/SDL2/NumPy/NDK cached
+              for stale in list(Path(".buildozer/android/platform").glob("build-*/build/other_builds/pygame")) + \
+                           list(Path(".buildozer/android/platform").glob("build-*/dists")):
+                  print(f"Removing stale cached build dir: {stale}")
+                  shutil.rmtree(stale, ignore_errors=True)
+          else:
+              print("p4a pygame SIMD blitter patch already applied.")
+          PY
+
       - name: Auto-Increment Android versionCode for Seamless Updates
         run: |
           NEW_CODE=$((100 + GITHUB_RUN_NUMBER))
@@ -119,9 +160,39 @@ jobs:
         run: |
           yes | env -u CI buildozer -v android debug
 
+      - name: Verify APK pygame/surface.so has zero undefined SIMD symbols
+        run: |
+          python - <<'PY'
+          import io, struct, tarfile, zipfile
+          from pathlib import Path
+
+          apks = sorted(Path("bin").glob("*.apk"))
+          assert apks, "No APK found in bin/"
+          apk = apks[-1]
+          with zipfile.ZipFile(apk) as z:
+              bundle = z.read("lib/arm64-v8a/libpybundle.so")
+          with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:*") as tf:
+              data = tf.extractfile("_python_bundle/site-packages/pygame/surface.so").read()
+          e_shoff = struct.unpack_from("<Q", data, 40)[0]
+          e_shentsize, e_shnum, _ = struct.unpack_from("<HHH", data, 58)
+          secs = [struct.unpack_from("<IIQQQQIIQQ", data, e_shoff + i * e_shentsize) for i in range(e_shnum)]
+          undef = []
+          for sh_type, _, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize in secs:
+              if sh_type == 11:
+                  str_off, str_sz = secs[sh_link][4], secs[sh_link][5]
+                  strtab = data[str_off:str_off + str_sz]
+                  for pos in range(0, sh_size, sh_entsize):
+                      st_name, _, _, st_shndx, _, _ = struct.unpack_from("<IBBHQQ", data, sh_offset + pos)
+                      if st_shndx == 0 and st_name > 0:
+                          undef.append(strtab[st_name:strtab.index(b"\x00", st_name)].decode("utf-8", "replace"))
+          bad = [s for s in undef if any(k in s.lower() for k in ("sse2", "avx2", "simd", "alphablit"))]
+          print(f"Verified {apk.name}: undefined SIMD symbols in arm64-v8a surface.so = {bad}")
+          assert not bad, f"Missing SIMD symbols still present in surface.so: {bad}"
+          PY
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: StarlockAbyss-Android10-build-${{ github.run_number }}
           path: bin/*.apk
-          retention-days: 30
+          retention-days: 14
