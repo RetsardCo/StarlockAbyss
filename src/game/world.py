@@ -17,7 +17,10 @@ import random
 from src import config
 from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
-from src.engine.renderer import Renderer2D
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.engine.renderer import Renderer2D
 from src.engine.vfx_art import (
     draw_black_hole_portal,
     draw_boss,

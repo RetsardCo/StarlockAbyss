@@ -59,8 +59,14 @@ class SoundEngine:
         self._pending_bgm: str | None = None
 
         try:
+            from src.config import IS_ANDROID
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=2, buffer=512)
+                pygame.mixer.init(
+                    frequency=SAMPLE_RATE,
+                    size=-16,
+                    channels=2,
+                    buffer=1024 if IS_ANDROID else 512,
+                )
             pygame.mixer.set_num_channels(28)
             self.enabled = True
             self._synthesize_all()
@@ -116,7 +122,8 @@ class SoundEngine:
         self._load_custom_audio()
 
     def _load_custom_audio(self) -> None:
-        root = Path(__file__).resolve().parent.parent.parent / "assets"
+        from src.config import resource_path
+        root = resource_path("assets")
         sfx_dir = root / "sfx"
         bgm_dir = root / "bgm"
         sfx_dir.mkdir(parents=True, exist_ok=True)

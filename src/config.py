@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 
 TITLE = "STARLOCK ABYSS"
@@ -10,6 +11,54 @@ SUBTITLE = "SOVEREIGN PROTOCOL"
 DEFAULT_WIDTH = 1280
 DEFAULT_HEIGHT = 720
 TARGET_FPS = 60
+
+# Cross-platform Android detection (python-for-android / Buildozer / local simulator flag)
+IS_ANDROID = (
+    "ANDROID_ARGUMENT" in os.environ
+    or "ANDROID_PRIVATE" in os.environ
+    or "P4A_BOOTSTRAP" in os.environ
+    or os.environ.get("STARLOCK_ANDROID_SIM", "0") == "1"
+)
+USE_SDL_BACKEND = IS_ANDROID or os.environ.get("STARLOCK_SDL_FALLBACK", "0") == "1"
+USE_TOUCH_CONTROLS = IS_ANDROID or os.environ.get("STARLOCK_TOUCH_UI", "0") == "1"
+
+
+def compute_logical_resolution(phys_w: int, phys_h: int) -> tuple[int, int]:
+    """Compute an aspect-matched logical canvas so UI stays crisp on ALL Android phones & tablets.
+
+    - 16:9 phones (1920x1080, 1280x720) -> 1280x720
+    - 19.5:9 / 20:9 / 21:9 phones (2400x1080, 3200x1440) -> 1600x720 / 1680x720 (edge-to-edge, 0 black bars)
+    - 16:10 tablets (2560x1600, 1920x1200, 1280x800) -> 1200x750 (every modal fits with generous margin)
+    - 4:3 tablets / foldables (2048x1536, 2208x1768) -> 1200x900 / 1200x960 (0 horizontal clipping)
+    """
+    pw = max(320, int(phys_w))
+    ph = max(240, int(phys_h))
+    # Ensure landscape ratio even if Android briefly reports portrait during orientation lock
+    if pw < ph:
+        pw, ph = ph, pw
+    aspect = pw / float(ph)
+    target_h = 720
+    lw = int(round(target_h * aspect))
+    lh = target_h
+    # Guarantee minimum logical width of 1200 so all 1080px modals fit cleanly on 4:3 / 16:10 tablets
+    if lw < 1200:
+        lw = 1200
+        lh = max(720, int(round(lw / max(1.0, aspect))))
+    # Cap ultra-extreme aspect ratios so HUD stays ergonomic
+    if lw > 1720:
+        lw = 1720
+        lh = max(680, int(round(lw / max(1.0, aspect))))
+    return (lw, lh)
+
+
+def compute_safe_inset_x(logical_w: int, logical_h: int) -> int:
+    """Horizontal safe-area inset (px) to clear camera punch-holes & rounded corners on ultrawide phones."""
+    if not (IS_ANDROID or USE_TOUCH_CONTROLS):
+        return 0
+    aspect = logical_w / float(max(1, logical_h))
+    if aspect >= 1.92:
+        return max(26, int(logical_w * 0.032))
+    return 10
 
 # World & Camera (V1 exact +Y UP scale)
 CAMERA_VIEW_H = 820.0
@@ -77,7 +126,25 @@ UI_ORANGE = (255, 148, 62)
 UI_TEXT = (240, 244, 252)
 UI_MUTED = (144, 160, 188)
 
-SAVE_PATH = Path(__file__).resolve().parent.parent / "save_data.json"
+def resource_path(rel_path: str) -> Path:
+    """Resolve bundled asset paths cleanly in Dev, Android p4a, and PyInstaller frozen .exe."""
+    import sys
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / rel_path
+
+
+def _resolve_save_path() -> Path:
+    import sys
+    if "ANDROID_PRIVATE" in os.environ:
+        p = Path(os.environ["ANDROID_PRIVATE"]) / "save_data.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "save_data.json"
+    return Path(__file__).resolve().parent.parent / "save_data.json"
+
+
+SAVE_PATH = _resolve_save_path()
 
 
 def default_save_data() -> dict:
@@ -173,10 +240,10 @@ def default_save_data() -> dict:
             "last_report": "BASELINE TELEMETRY",
         },
         "settings": {
-            "bloom": True,
-            "bloom_strength": 0.85,
+            "bloom": not IS_ANDROID,
+            "bloom_strength": 0.55 if IS_ANDROID else 0.85,
             "screen_shake": True,
-            "auto_fire": False,
+            "auto_fire": bool(IS_ANDROID),
             "master_volume": 0.85,
             "sfx_volume": 0.78,
             "music_volume": 0.55,

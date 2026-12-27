@@ -1,7 +1,9 @@
-"""STARLOCK ABYSS — Main Application Loop (pygame-ce + ModernGL 3.3 Core)."""
+"""STARLOCK ABYSS — Main Application Loop (Desktop ModernGL 3.3 Core + Android SDL2)."""
 from __future__ import annotations
 
 import ctypes
+import math
+import os
 import sys
 from pathlib import Path
 
@@ -10,9 +12,8 @@ import pygame
 from src import config
 from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
-from src.engine.gl_context import GLPipeline
-from src.engine.renderer import Renderer2D
 from src.game.data import DIFFICULTY_TIERS, EXO_RIG_BLUEPRINT, EXO_RIG_BLUEPRINT_MAP, EXO_RIG_FRAMES, EXO_RIG_SKILL_CHIPS, EXO_RIG_THRUSTERS, EXO_RIG_WINGS, GACHA_BANNERS, RELICS, SHARD_EXCLUSIVE_SHIPS, SHIP_PAINTS, SHIP_SKINS, SHIPS, SKILL_TREE, get_active_banner_rotation, is_exo_rig_blueprint_complete, is_exo_rig_unlocked, part_upgrade_cost, roll_cosmetic_fabricator, roll_gacha_ship, roll_genshin_wish, unlock_ship_direct
+from src.game.touch_controls import TouchControls
 from src.game.hub import AnchorageHub
 from src.game.hud import HUD
 from src.game.net_coop import LocalCoopSession, PvpNetSession
@@ -26,7 +27,7 @@ def _apply_pre_window_icon() -> None:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StarlockAbyss.Game.1")
         except Exception:
             pass
-    icon_path = Path(__file__).resolve().parent.parent / "assets" / "starlock_abyss_icon.png"
+    icon_path = config.resource_path("assets/starlock_abyss_icon.png")
     if icon_path.exists():
         try:
             icon_surf = pygame.transform.smoothscale(pygame.image.load(str(icon_path)), (64, 64))
@@ -38,7 +39,7 @@ def _apply_pre_window_icon() -> None:
 def _apply_win32_ico() -> None:
     if sys.platform != "win32":
         return
-    ico_path = Path(__file__).resolve().parent.parent / "assets" / "starlock_abyss.ico"
+    ico_path = config.resource_path("assets/starlock_abyss.ico")
     if not ico_path.exists():
         return
     try:
@@ -76,19 +77,50 @@ def _create_gl_window(width: int, height: int, fullscreen: bool = False) -> pyga
     return surf
 
 
+def _create_sdl_window(width: int, height: int, fullscreen: bool = False) -> pygame.Surface:
+    is_real_android = config.IS_ANDROID and os.environ.get("STARLOCK_ANDROID_SIM", "0") != "1"
+    if is_real_android:
+        # Adopt native device screen size edge-to-edge on Android 10+ phones & tablets
+        return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    _apply_pre_window_icon()
+    flags = pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE
+    surf = pygame.display.set_mode((width, height), flags)
+    pygame.display.set_caption(f"{config.TITLE} — {config.SUBTITLE}")
+    _apply_win32_ico()
+    return surf
+
+
 class StarlockAbyssApp:
     def __init__(self) -> None:
         pygame.init()
         self.save_data = config.load_save_data()
-        self.width = config.DEFAULT_WIDTH
-        self.height = config.DEFAULT_HEIGHT
-        self.fullscreen = False
-        _create_gl_window(self.width, self.height, self.fullscreen)
+        self.use_sdl: bool = bool(config.USE_SDL_BACKEND)
+        self.phys_width: int = config.DEFAULT_WIDTH
+        self.phys_height: int = config.DEFAULT_HEIGHT
+        self.width: int = config.DEFAULT_WIDTH
+        self.height: int = config.DEFAULT_HEIGHT
+        self.fullscreen: bool = bool(config.IS_ANDROID and os.environ.get("STARLOCK_ANDROID_SIM", "0") != "1")
 
-        self.gl = GLPipeline(self.width, self.height)
         s = self.save_data.get("settings", {})
-        self.gl.bloom_strength = float(s.get("bloom_strength", 0.85 if s.get("bloom", True) else 0.0))
-        self.renderer = Renderer2D(self.gl)
+        if not self.use_sdl:
+            try:
+                from src.engine.gl_context import GLPipeline
+                from src.engine.renderer import Renderer2D
+                _create_gl_window(self.width, self.height, self.fullscreen)
+                self.gl = GLPipeline(self.width, self.height)
+                self.renderer = Renderer2D(self.gl)
+            except Exception:
+                self.use_sdl = True
+
+        if self.use_sdl:
+            from src.engine.sdl_renderer import SDLPipeline, SDLRenderer2D
+            surf = _create_sdl_window(self.phys_width, self.phys_height, self.fullscreen)
+            self.phys_width, self.phys_height = surf.get_size()
+            self.width, self.height = config.compute_logical_resolution(self.phys_width, self.phys_height)
+            self.gl = SDLPipeline(self.width, self.height, screen=surf)
+            self.renderer = SDLRenderer2D(self.gl)
+
+        self.gl.bloom_strength = float(s.get("bloom_strength", 0.85 if s.get("bloom", not config.IS_ANDROID) else 0.0))
         self.cam = Camera(self.width, self.height)
         self.cam.shake_enabled = s.get("screen_shake", True)
         self.sound = SoundEngine(
@@ -99,6 +131,10 @@ class StarlockAbyssApp:
         self.sound.set_bgm("combat")
 
         self.hud = HUD(self.width, self.height)
+        self.touch: TouchControls | None = TouchControls(self.width, self.height) if config.USE_TOUCH_CONTROLS else None
+        self._ui_finger_id: int | None = None
+        self._ui_finger_last: tuple[int, int] = (self.width // 2, self.height // 2)
+        self._last_touch_sec: float = -10.0
         self.hub = AnchorageHub(self.save_data)
         self.world = GameWorld(self.save_data, self.sound, self.cam, self.renderer)
         self.pvp_world = PvpArenaWorld(self.save_data, self.sound, self.cam, self.renderer)
@@ -111,6 +147,7 @@ class StarlockAbyssApp:
         self.state = "TITLE"  # TITLE | HUB | MODAL | COMBAT | PVP_DRAFT | PVP
         self.active_modal: str | None = None
         self.settings_open: bool = False
+        self.exit_prompt_open: bool = False
         self.resume_prompt_open: bool = bool(self.save_data.get("active_run"))
         self.active_slider: str | None = None
         self.drag_moved: bool = False
@@ -121,6 +158,80 @@ class StarlockAbyssApp:
         self.running = True
         self.clock = pygame.time.Clock()
         self.time_sec = 0.0
+
+    def _to_logical_pos(self, pos: tuple[int, int]) -> tuple[int, int]:
+        if not self.use_sdl or self.phys_width <= 0 or self.phys_height <= 0:
+            return pos
+        if self.phys_width == self.width and self.phys_height == self.height:
+            return pos
+        lx = int(pos[0] * self.width / float(self.phys_width))
+        ly = int(pos[1] * self.height / float(self.phys_height))
+        return (max(0, min(self.width - 1, lx)), max(0, min(self.height - 1, ly)))
+
+    def _sync_viewport(self, phys_w: int | None = None, phys_h: int | None = None) -> None:
+        if self.use_sdl:
+            surf = pygame.display.get_surface()
+            if surf is not None:
+                self.phys_width, self.phys_height = surf.get_size()
+            elif phys_w and phys_h:
+                self.phys_width, self.phys_height = max(320, phys_w), max(240, phys_h)
+            self.width, self.height = config.compute_logical_resolution(self.phys_width, self.phys_height)
+            if hasattr(self.gl, "refresh_display_surface"):
+                self.gl.refresh_display_surface()
+        else:
+            if phys_w and phys_h:
+                self.width, self.height = max(640, phys_w), max(480, phys_h)
+                self.phys_width, self.phys_height = self.width, self.height
+        self.gl.resize(self.width, self.height)
+        self.cam.resize(self.width, self.height)
+        self.hud.resize(self.width, self.height)
+        if self.touch is not None:
+            self.touch.resize(self.width, self.height)
+
+    def _is_touch_gameplay_active(self) -> bool:
+        if self.settings_open or self.resume_prompt_open or self.exit_prompt_open:
+            return False
+        if self.state == "HUB":
+            return True
+        if self.state == "PVP":
+            return True
+        if self.state == "COMBAT":
+            return (
+                not self.world.run_over
+                and self.world.pending_draft is None
+                and self.world.pending_anomaly is None
+                and self.world.pending_mutator is None
+                and getattr(self.world, "pending_team_buff", None) is None
+                and self.world.cutscene_timer <= 0.0
+            )
+        return False
+
+    def _handle_ui_pointer_down(self, px: int, py: int) -> None:
+        if self.settings_open:
+            sh = self.hud.slider_hit_test(px, py)
+            if sh is not None:
+                self.active_slider = sh[0]
+                self.save_data.setdefault("settings", {})[sh[0]] = round(sh[1], 2)
+                self._apply_settings()
+                return
+        if not self.settings_open and self.state == "MODAL" and self.active_modal == "skills" and self.hud.skill_canvas_rect.collidepoint((px, py)):
+            self.hud.skill_dragging = True
+            self.drag_moved = False
+        hit = self.hud.hit_test(px, py)
+        if hit is not None:
+            self.hud.spawn_ui_ripple(px, py, config.UI_GOLD if hit[0] in ("buy_skill", "upgrade_part", "launch_pvp", "launch_endless", "launch_sovereign_hunt") else config.UI_CYAN)
+            self._handle_action(hit[0], hit[1])
+
+    def _handle_ui_pointer_motion(self, px: int, py: int, rel_x: float, rel_y: float) -> None:
+        if self.active_slider is not None and self.settings_open:
+            sh = self.hud.slider_hit_test(px, py)
+            if sh is not None and sh[0] == self.active_slider:
+                self.save_data.setdefault("settings", {})[sh[0]] = round(sh[1], 2)
+                self._apply_settings()
+        elif self.hud.skill_dragging and self.state == "MODAL" and self.active_modal == "skills":
+            self.hud.skill_pan_x = max(-1050.0, min(1050.0, self.hud.skill_pan_x + rel_x))
+            self.hud.skill_pan_y = max(-1050.0, min(1050.0, self.hud.skill_pan_y + rel_y))
+            self.drag_moved = True
 
     def _apply_settings(self) -> None:
         s = self.save_data.setdefault("settings", {})
@@ -147,7 +258,12 @@ class StarlockAbyssApp:
     def _handle_action(self, action: str, payload: object) -> None:
         self.sound.play("ui_click", 0.85)
         if action == "quit":
+            self.exit_prompt_open = True
+        elif action == "confirm_quit":
+            self.exit_prompt_open = False
             self.running = False
+        elif action == "cancel_quit":
+            self.exit_prompt_open = False
         elif action == "open_settings":
             if self.state == "COMBAT" and not self.world.run_over:
                 self.world.save_active_run_checkpoint()
@@ -650,21 +766,52 @@ class StarlockAbyssApp:
             self.world.apply_team_buff(int(payload))
 
     def _toggle_fullscreen(self) -> None:
+        if config.IS_ANDROID and os.environ.get("STARLOCK_ANDROID_SIM", "0") != "1":
+            return
         self.fullscreen = not self.fullscreen
         if self.fullscreen:
             info = pygame.display.Info()
-            self.width, self.height = info.current_w, info.current_h
+            pw, ph = info.current_w, info.current_h
         else:
-            self.width, self.height = config.DEFAULT_WIDTH, config.DEFAULT_HEIGHT
-        _create_gl_window(self.width, self.height, self.fullscreen)
-        self.gl.resize(self.width, self.height)
-        self.cam.resize(self.width, self.height)
-        self.hud.resize(self.width, self.height)
+            pw, ph = config.DEFAULT_WIDTH, config.DEFAULT_HEIGHT
+        if self.use_sdl:
+            _create_sdl_window(pw, ph, self.fullscreen)
+            self._sync_viewport(pw, ph)
+        else:
+            self.width, self.height = pw, ph
+            self.phys_width, self.phys_height = pw, ph
+            _create_gl_window(self.width, self.height, self.fullscreen)
+            self.gl.resize(self.width, self.height)
+            self.cam.resize(self.width, self.height)
+            self.hud.resize(self.width, self.height)
+            if self.touch is not None:
+                self.touch.resize(self.width, self.height)
+
+    def _compute_auto_aim_world(self, fallback_world: tuple[float, float]) -> tuple[float, float]:
+        """Auto-aim nearest hostile in COMBAT when using touch controls without manual right-stick aim."""
+        p = self.world.player
+        best_pos: tuple[float, float] | None = None
+        best_d2 = 1e18
+        for e in self.world.enemies:
+            if getattr(e, "alive", True):
+                d2 = (e.x - p.x) ** 2 + (e.y - p.y) ** 2
+                if d2 < best_d2:
+                    best_d2 = d2
+                    best_pos = (e.x, e.y)
+        for b in self.world._all_bosses():
+            if getattr(b, "alive", True):
+                d2 = (b.x - p.x) ** 2 + (b.y - p.y) ** 2
+                if d2 < best_d2:
+                    best_d2 = d2
+                    best_pos = (b.x, b.y)
+        return best_pos if best_pos is not None else fallback_world
 
     def step_frame(self, dt: float) -> None:
         self.time_sec += dt
         self.hud.step_animations(dt)
-        mouse_pos = pygame.mouse.get_pos()
+        if self.touch is not None:
+            self.touch.reset_frame_triggers()
+        mouse_pos = self._to_logical_pos(pygame.mouse.get_pos())
         mouse_world = self.cam.screen_to_world(mouse_pos[0], mouse_pos[1])
         keys = pygame.key.get_pressed()
 
@@ -675,26 +822,85 @@ class StarlockAbyssApp:
         dash_pressed = False
         ult_pressed = False
 
+        ev_bg = getattr(pygame, "APP_WILLENTERBACKGROUND", -1)
+        ev_fg = getattr(pygame, "APP_DIDENTERFOREGROUND", -1)
+        ev_focus_lost = getattr(pygame, "WINDOWFOCUSLOST", -1)
+        ev_win_restored = getattr(pygame, "WINDOWRESTORED", -1)
+        ev_win_resized = getattr(pygame, "WINDOWSIZECHANGED", -1)
+        ev_fdown = getattr(pygame, "FINGERDOWN", -1)
+        ev_fmotion = getattr(pygame, "FINGERMOTION", -1)
+        ev_fup = getattr(pygame, "FINGERUP", -1)
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
+            elif event.type in (ev_bg, ev_focus_lost) and event.type != -1:
+                # Android background / focus loss -> immediate crash-safe checkpoint save!
+                if self.touch is not None:
+                    self.touch.clear_all_touches()
+                self._ui_finger_id = None
+                if self.state == "COMBAT" and not self.world.run_over:
+                    self.world.save_active_run_checkpoint()
+                config.write_save_data(self.save_data)
+            elif event.type in (ev_fg, ev_win_restored, ev_win_resized) and event.type != -1:
+                # Android foreground resume / orientation or split-screen resize -> refresh SDL surface!
+                self._sync_viewport()
             elif event.type == pygame.VIDEORESIZE:
-                self.width, self.height = max(640, event.w), max(480, event.h)
-                self.gl.resize(self.width, self.height)
-                self.cam.resize(self.width, self.height)
-                self.hud.resize(self.width, self.height)
+                self._sync_viewport(event.w, event.h)
+            elif event.type == ev_fdown and event.type != -1:
+                self._last_touch_sec = self.time_sec
+                fid = int(getattr(event, "finger_id", 0))
+                nx = float(getattr(event, "x", 0.5))
+                ny = float(getattr(event, "y", 0.5))
+                lx = max(0, min(self.width - 1, int(nx * self.width)))
+                ly = max(0, min(self.height - 1, int(ny * self.height)))
+                consumed = False
+                if self.touch is not None:
+                    consumed = self.touch.handle_finger_down(fid, nx, ny, self._is_touch_gameplay_active())
+                if not consumed:
+                    self._ui_finger_id = fid
+                    self._ui_finger_last = (lx, ly)
+                    self._handle_ui_pointer_down(lx, ly)
+            elif event.type == ev_fmotion and event.type != -1:
+                self._last_touch_sec = self.time_sec
+                fid = int(getattr(event, "finger_id", 0))
+                nx = float(getattr(event, "x", 0.5))
+                ny = float(getattr(event, "y", 0.5))
+                lx = max(0, min(self.width - 1, int(nx * self.width)))
+                ly = max(0, min(self.height - 1, int(ny * self.height)))
+                consumed = False
+                if self.touch is not None:
+                    consumed = self.touch.handle_finger_motion(fid, nx, ny)
+                if not consumed and fid == self._ui_finger_id:
+                    rel_x = lx - self._ui_finger_last[0]
+                    rel_y = ly - self._ui_finger_last[1]
+                    self._ui_finger_last = (lx, ly)
+                    self._handle_ui_pointer_motion(lx, ly, rel_x, rel_y)
+            elif event.type == ev_fup and event.type != -1:
+                self._last_touch_sec = self.time_sec
+                fid = int(getattr(event, "finger_id", 0))
+                if self.touch is not None:
+                    self.touch.handle_finger_up(fid)
+                if fid == self._ui_finger_id:
+                    self._ui_finger_id = None
+                    self.active_slider = None
+                    self.hud.skill_dragging = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_F11:
                     self._toggle_fullscreen()
-                elif event.key == pygame.K_ESCAPE:
-                    if self.hud.gacha_anim_active:
+                elif event.key in (pygame.K_ESCAPE, getattr(pygame, "K_AC_BACK", pygame.K_ESCAPE)):
+                    if self.exit_prompt_open:
+                        self.exit_prompt_open = False
+                    elif self.hud.gacha_anim_active:
                         self.hud.gacha_anim_active = False
                     elif self.settings_open:
                         self.settings_open = False
                     elif self.state == "MODAL":
                         self._handle_action("close_modal", None)
                     elif self.state in ("COMBAT", "HUB", "PVP"):
-                        # ESC opens Settings / Pause menu instead of kicking out of combat!
+                        # ESC / Android Back opens Settings / Pause menu instead of kicking out of combat!
+                        if self.state == "COMBAT" and not self.world.run_over:
+                            self.world.save_active_run_checkpoint()
                         self.settings_open = True
                         self.sound.play("ui_click", 0.85)
                 elif not self.settings_open and self.state == "MODAL" and self.active_modal == "pvp_arena" and self.editing_pvp_ip:
@@ -758,39 +964,27 @@ class StarlockAbyssApp:
                     if event.key in (pygame.K_SPACE, pygame.K_LSHIFT):
                         dash_pressed = True
             elif event.type == pygame.MOUSEBUTTONDOWN:
+                # Ignore SDL2 synthetic mouse events right after a real touch event on Android
+                if self.time_sec - self._last_touch_sec < 0.15:
+                    continue
+                ev_pos = self._to_logical_pos(event.pos)
                 if event.button == 1:
-                    # Check Settings sliders first
-                    if self.settings_open:
-                        sh = self.hud.slider_hit_test(mouse_pos[0], mouse_pos[1])
-                        if sh is not None:
-                            self.active_slider = sh[0]
-                            self.save_data.setdefault("settings", {})[sh[0]] = round(sh[1], 2)
-                            self._apply_settings()
-                            continue
-                    # Check Skill Tree drag start
-                    if not self.settings_open and self.state == "MODAL" and self.active_modal == "skills" and self.hud.skill_canvas_rect.collidepoint(mouse_pos):
-                        self.hud.skill_dragging = True
-                        self.drag_moved = False
-                    hit = self.hud.hit_test(mouse_pos[0], mouse_pos[1])
-                    if hit is not None:
-                        self.hud.spawn_ui_ripple(mouse_pos[0], mouse_pos[1], config.UI_GOLD if hit[0] in ("buy_skill", "upgrade_part", "launch_pvp", "launch_endless", "launch_sovereign_hunt") else config.UI_CYAN)
-                        self._handle_action(hit[0], hit[1])
+                    self._handle_ui_pointer_down(ev_pos[0], ev_pos[1])
                 elif event.button == 3 and not self.settings_open and self.state == "COMBAT":
                     ult_pressed = True
             elif event.type == pygame.MOUSEBUTTONUP:
+                if self.time_sec - self._last_touch_sec < 0.15:
+                    continue
                 if event.button == 1:
                     self.active_slider = None
                     self.hud.skill_dragging = False
             elif event.type == pygame.MOUSEMOTION:
-                if self.active_slider is not None and self.settings_open:
-                    sh = self.hud.slider_hit_test(mouse_pos[0], mouse_pos[1])
-                    if sh is not None and sh[0] == self.active_slider:
-                        self.save_data.setdefault("settings", {})[sh[0]] = round(sh[1], 2)
-                        self._apply_settings()
-                elif self.hud.skill_dragging and self.state == "MODAL" and self.active_modal == "skills":
-                    self.hud.skill_pan_x = max(-1050.0, min(1050.0, self.hud.skill_pan_x + event.rel[0]))
-                    self.hud.skill_pan_y = max(-1050.0, min(1050.0, self.hud.skill_pan_y + event.rel[1]))
-                    self.drag_moved = True
+                if self.time_sec - self._last_touch_sec < 0.15:
+                    continue
+                ev_pos = self._to_logical_pos(event.pos)
+                sx_ratio = self.width / float(max(1, self.phys_width)) if self.use_sdl else 1.0
+                sy_ratio = self.height / float(max(1, self.phys_height)) if self.use_sdl else 1.0
+                self._handle_ui_pointer_motion(ev_pos[0], ev_pos[1], event.rel[0] * sx_ratio, event.rel[1] * sy_ratio)
             elif event.type == pygame.MOUSEWHEEL:
                 if not self.settings_open and self.state == "MODAL":
                     if self.active_modal == "skills":
@@ -798,9 +992,39 @@ class StarlockAbyssApp:
                     elif self.active_modal == "armory":
                         self.hud.relic_scroll = max(0, self.hud.relic_scroll - event.y)
 
+        # Merge TouchControls virtual twin-stick & neon action buttons
+        if self.touch is not None and self._is_touch_gameplay_active():
+            tmx, tmy = self.touch.move_vec
+            if abs(tmx) > 0.01 or abs(tmy) > 0.01:
+                move_x, move_y = tmx, tmy
+            if self.touch.dash_pressed:
+                dash_pressed = True
+            if self.touch.ult_pressed:
+                ult_pressed = True
+            if self.touch.vent_pressed and self.state == "COMBAT":
+                self.world.trigger_pulse_vent()
+            if self.touch.interact_pressed:
+                if self.state == "HUB" and self.hub.nearby_station is not None:
+                    self.active_modal = self.hub.nearby_station["id"]
+                    self.state = "MODAL"
+                    self.touch.clear_all_touches()
+                    self.sound.play("ui_click", 0.85)
+                elif self.state == "COMBAT":
+                    # Trigger Exo-Rig chip if active and ready
+                    if hasattr(self.world, "trigger_exo_skill"):
+                        self.world.trigger_exo_skill()
+            # Resolve touch aim vector (manual right-stick or auto-aim nearest hostile)
+            if self.touch.aim_finger is not None and self.touch.aim_angle is not None:
+                px = self.world.player.x if self.state == "COMBAT" else (self.pvp_world.p1.x if self.state == "PVP" else self.hub.player.x)
+                py = self.world.player.y if self.state == "COMBAT" else (self.pvp_world.p1.y if self.state == "PVP" else self.hub.player.y)
+                mouse_world = (px + math.cos(self.touch.aim_angle) * 260.0, py + math.sin(self.touch.aim_angle) * 260.0)
+            elif self.state == "COMBAT" and self.save_data.get("settings", {}).get("auto_fire", True):
+                mouse_world = self._compute_auto_aim_world(mouse_world)
+
         # Update simulation & camera (paused when Settings overlay is open!)
         self.sound.update(dt)
         sim_dt = 0.0 if self.settings_open else self.cam.step_time(dt)
+        touch_firing = bool(self.touch is not None and self.touch.aim_firing)
         if self.state == "TITLE":
             self.world.update(sim_dt, 0.0, 0.0, (0.0, 0.0), False, False, False)
             self.cam.follow(self.world.player.x, self.world.player.y, self.world.player.x, self.world.player.y, dt, lookahead=0.0)
@@ -808,7 +1032,7 @@ class StarlockAbyssApp:
             wells = self.world.get_gravity_wells()
         elif self.state == "HUB":
             if not self.settings_open:
-                hub_firing = pygame.mouse.get_pressed()[0]
+                hub_firing = pygame.mouse.get_pressed()[0] or touch_firing
                 self.hub.update(sim_dt, move_x, move_y, mouse_world, self.renderer, firing=hub_firing)
             self.cam.follow(
                 self.hub.player.x, self.hub.player.y,
@@ -833,13 +1057,13 @@ class StarlockAbyssApp:
             wells = self.hub.get_gravity_wells()
         elif self.state == "PVP":
             if not self.settings_open:
-                pvp_firing = pygame.mouse.get_pressed()[0] or self.save_data.get("settings", {}).get("auto_fire", False)
+                pvp_firing = pygame.mouse.get_pressed()[0] or touch_firing or self.save_data.get("settings", {}).get("auto_fire", False)
                 self.pvp_world.update(sim_dt, move_x, move_y, mouse_world, pvp_firing, dash_pressed)
             arena_half = (self.pvp_world.ROOM_HALF_W, self.pvp_world.ROOM_HALF_H) if self.pvp_cfg.bounded_room else (99999.0, 99999.0)
             wells = []
         else:  # COMBAT
             if not self.settings_open:
-                firing = pygame.mouse.get_pressed()[0] or self.save_data.get("settings", {}).get("auto_fire", False)
+                firing = pygame.mouse.get_pressed()[0] or touch_firing or self.save_data.get("settings", {}).get("auto_fire", False)
                 self.world.update(sim_dt, move_x, move_y, mouse_world, firing, dash_pressed, ult_pressed)
 
             if self.world.is_open_boss_arena:
@@ -863,9 +1087,10 @@ class StarlockAbyssApp:
         if not self.settings_open:
             self.renderer.particles.update(sim_dt)
 
-        # Sync OS cursor visibility: hide ONLY during active combat (always show on drafts, anomalies, mutators, pause, summary)
+        # Sync OS cursor visibility on Desktop only (never toggle cursor on Android)
         show_reticle = (
-            self.state == "COMBAT"
+            not config.USE_TOUCH_CONTROLS
+            and self.state == "COMBAT"
             and not self.settings_open
             and not self.world.run_over
             and self.world.pending_draft is None
@@ -874,9 +1099,10 @@ class StarlockAbyssApp:
             and getattr(self.world, "pending_team_buff", None) is None
             and self.world.cutscene_timer <= 0.0
         )
-        pygame.mouse.set_visible(not show_reticle)
+        if not config.IS_ANDROID:
+            pygame.mouse.set_visible(not show_reticle)
 
-        # Render OpenGL HDR Scene + Bloom + Shockwaves + Vector HUD
+        # Render Scene (ModernGL 3.3 Core on Desktop, SDL2 Native on Android) + Vector HUD
         self.gl.begin_scene(self.cam, self.time_sec, 0.0, wells, arena_half=arena_half)
         self.renderer.clear_frame()
 
@@ -912,13 +1138,17 @@ class StarlockAbyssApp:
         else:
             self.hud.draw_combat(self.world, self.cam, mouse_pos)
 
-        if self.settings_open:
+        if self.exit_prompt_open:
+            self.hud.draw_exit_prompt(mouse_pos)
+        elif self.settings_open:
             self.hud.draw_settings(self.save_data, in_combat=(self.state in ("COMBAT", "PVP")), fullscreen=self.fullscreen, mouse_pos=mouse_pos, world=self.world if self.state == "COMBAT" else None)
         elif self.resume_prompt_open and self.state in ("TITLE", "HUB") and self.save_data.get("active_run"):
             self.hud.draw_resume_prompt(self.save_data, mouse_pos)
+        elif self.touch is not None and self._is_touch_gameplay_active():
+            self.touch.draw(self.hud.surface, self.state, self.world, self.hub, self.hud.f_small)
 
         self.hud.draw_warp_drop_cinematic()
-        if self.hud.check_hover_changed(mouse_pos[0], mouse_pos[1]):
+        if not config.USE_TOUCH_CONTROLS and self.hud.check_hover_changed(mouse_pos[0], mouse_pos[1]):
             self.sound.play("ui_hover", 0.45)
         self.hud.draw_ui_ripples()
 

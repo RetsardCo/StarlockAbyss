@@ -16,3 +16,11 @@ Thumbs.db
 
 # Large local uncompressed BGM WAV files (streamed locally from assets/bgm/)
 assets/bgm/*.wav
+
+# Local Windows .exe (PyInstaller) & Android Buildozer build outputs
+build/
+dist/
+StarlockAbyss.spec
+.buildozer/
+bin/
+starlock_crash.log

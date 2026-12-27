@@ -112,23 +112,41 @@ class HUD:
         self.codex_selected_enemy: str = "chaser"
         self.codex_selected_boss: str = "boss_helios"
 
+        self.safe_x: int = config.compute_safe_inset_x(self.width, self.height)
         self._init_fonts()
+
+    @staticmethod
+    def _load_font(size: int, bold: bool = False) -> pygame.font.Font:
+        """Android-safe font loader: uses SysFont on desktop and falls back cleanly to built-in Font(None)."""
+        if not config.IS_ANDROID:
+            try:
+                return pygame.font.SysFont("bahnschrift,segoeui,arial", size, bold=bold)
+            except Exception:
+                pass
+        try:
+            f = pygame.font.Font(None, max(12, int(round(size * 1.18))))
+            f.set_bold(bold)
+            return f
+        except Exception:
+            return pygame.font.SysFont(None, max(12, int(round(size * 1.18))), bold=bold)
 
     def _init_fonts(self) -> None:
         pygame.font.init()
-        self.f_title = pygame.font.SysFont("bahnschrift,segoeui,arial", 58, bold=True)
-        self.f_cut = pygame.font.SysFont("bahnschrift,segoeui,arial", 44, bold=True)
-        self.f_h1 = pygame.font.SysFont("bahnschrift,segoeui,arial", 26, bold=True)
-        self.f_h2 = pygame.font.SysFont("bahnschrift,segoeui,arial", 18, bold=True)
-        self.f_body = pygame.font.SysFont("bahnschrift,segoeui,arial", 14, bold=False)
-        self.f_bold = pygame.font.SysFont("bahnschrift,segoeui,arial", 14, bold=True)
-        self.f_small = pygame.font.SysFont("bahnschrift,segoeui,arial", 12, bold=True)
+        self.f_title = self._load_font(58, bold=True)
+        self.f_cut = self._load_font(44, bold=True)
+        self.f_h1 = self._load_font(26, bold=True)
+        self.f_h2 = self._load_font(18, bold=True)
+        self.f_body = self._load_font(14, bold=False)
+        self.f_bold = self._load_font(14, bold=True)
+        self.f_small = self._load_font(12, bold=True)
 
     def resize(self, width: int, height: int) -> None:
-        if width > 0 and height > 0 and (width != self.width or height != self.height):
-            self.width = width
-            self.height = height
-            self.surface = pygame.Surface((width, height), pygame.SRCALPHA)
+        if width > 0 and height > 0:
+            self.safe_x = config.compute_safe_inset_x(width, height)
+            if width != self.width or height != self.height:
+                self.width = width
+                self.height = height
+                self.surface = pygame.Surface((width, height), pygame.SRCALPHA)
 
     def clear(self) -> None:
         self.surface.fill((0, 0, 0, 0))
@@ -139,6 +157,11 @@ class HUD:
         for rect, action, payload in reversed(self.buttons):
             if rect.collidepoint(mx, my):
                 return (action, payload)
+        # Generous thumb hit slop on touch devices so small buttons never miss
+        if config.USE_TOUCH_CONTROLS:
+            for rect, action, payload in reversed(self.buttons):
+                if rect.inflate(14, 14).collidepoint(mx, my):
+                    return (action, payload)
         return None
 
     def slider_hit_test(self, mx: int, my: int) -> tuple[str, float] | None:
@@ -490,8 +513,8 @@ class HUD:
         dim.fill((4, 7, 14, 178))
         self.surface.blit(dim, (0, 0))
 
-        mw = min(1080, self.width - 64)
-        mh = min(630, self.height - 56)
+        mw = min(1080, self.width - 48 - self.safe_x * 2)
+        mh = min(630, self.height - 48)
         rect = pygame.Rect((self.width - mw) // 2, (self.height - mh) // 2, mw, mh)
         self._panel(rect, border_col=accent, fill=(10, 14, 24, 246), radius=14)
 
@@ -546,13 +569,13 @@ class HUD:
         if not hasattr(self, "_title_hover_prog"):
             self._title_hover_prog: dict[str, float] = {}
 
-        # 1. Responsive full-screen left orbital horizon scrim (never clips icons on windowed or fullscreen!)
-        min_icon_x = max(56, int(w * 0.055))
+        # 1. Responsive full-screen left orbital horizon scrim (notch safe-area aware!)
+        min_icon_x = max(56 + self.safe_x, int(w * 0.055) + self.safe_x)
         arc_r = int(h * 1.08)
         rail_r = arc_r - max(82, int(w * 0.072))
         outer_r = arc_r + max(42, int(w * 0.036))
-        y_top = h * 0.14
-        y_bot = h * 0.86
+        y_top = h * 0.22
+        y_bot = h * 0.78
         arc_cy = h // 2
         max_dy = max(abs(y_top - arc_cy), abs(y_bot - arc_cy))
         rail_edge_x = math.sqrt(max(1.0, rail_r * rail_r - max_dy * max_dy))
@@ -578,14 +601,12 @@ class HUD:
         pygame.draw.lines(scrim, (125, 208, 248, 88), False, rail_pts, 1)
         self.surface.blit(scrim, (0, 0))
 
-        # 2. Curved Orbital Menu Items with Smooth Cursor-Hover Slide & Rotating Reticle Animation
+        # 2. Curved Orbital Menu Items (Clean 4-Node Arc: Anchorage, Quick Launch, Settings, Exit)
         menu_items = [
-            ("ENTER ANCHORAGE", "enter_hub",          "dock",     "Dock at Anchorage Hub: Hangar, Skill Tree, Hunt & Endless"),
-            ("QUICK LAUNCH",    "quick_launch",       "launch",   "Deploy immediately into Sector 1 with your active hull"),
-            ("CO-OP / LAN",     "open_title_coop",    "coop",     "Host or join a 2P-4P Local Wi-Fi or Hotspot squadron"),
-            ("PILOT PROFILE",   "open_title_profile", "profile",  "Inspect callsign, run history, and Endless Abyss records"),
-            ("SETTINGS",        "open_settings",      "settings", "Audio mix, neon bloom strength, controls, and display"),
-            ("EXIT",            "quit",               "exit",     "Save pilot telemetry and exit Starlock Abyss"),
+            ("ENTER ANCHORAGE", "enter_hub",     "dock",     "Dock at Anchorage Hub: Hangar, Skill Tree, Co-op, Hunt & Endless"),
+            ("QUICK LAUNCH",    "quick_launch",  "launch",   "Deploy immediately into Campaign Sector 1 with your active hull"),
+            ("SETTINGS",        "open_settings", "settings", "Audio mix, neon bloom strength, controls, and display"),
+            ("EXIT",            "quit",          "exit",     "Save pilot telemetry and exit Starlock Abyss"),
         ]
         n_items = len(menu_items)
         hovered_tip: tuple[int, int, str] | None = None
@@ -818,23 +839,25 @@ class HUD:
             pygame.draw.rect(self.surface, st["ui"], pr, border_radius=14)
             self.surface.blit(prompt, prompt.get_rect(center=pr.center))
 
-        # Top-left compact Ship + Hub pill
+        # Top-left compact Ship + Hub pill (notch safe-area aware)
+        sx_pad = self.safe_x
         ship = SHIPS.get(hub.player.ship_id, SHIPS["vex_09"])
-        tl = pygame.Rect(18, 16, 236, 52)
+        tl = pygame.Rect(18 + sx_pad, 16, 236, 52)
         self._panel(tl, border_col=config.UI_GOLD, fill=(10, 14, 24, 220), radius=10)
         icons.draw_ship_preview(self.surface, tl.x + 28, tl.centery, 0.72, hub.player.ship_id, hub.player.parts)
         self.surface.blit(self.f_bold.render(ship["short"], True, config.UI_GOLD), (tl.x + 56, tl.y + 9))
         self.surface.blit(self.f_small.render("ANCHORAGE STATION", True, config.UI_CYAN), (tl.x + 56, tl.y + 28))
 
         # Top-right Settings Gear button + Currency pills
-        set_r = pygame.Rect(self.width - 54, 18, 36, 36)
+        set_r = pygame.Rect(self.width - 54 - sx_pad, 18, 36, 36)
         self._panel(set_r, border_col=config.UI_CYAN if set_r.collidepoint(mouse_pos) else config.UI_BORDER, fill=(14, 20, 34, 230), radius=9)
         icons.draw_gear_icon(self.surface, set_r.centerx, set_r.centery, 11, config.UI_CYAN)
         self.buttons.append((set_r, "open_settings", None))
         self._draw_currency_pills(set_r.x - 12, 36, save_data)
 
-        # Bottom-right Anchorage Station Mini-Map with live Player Dot!
-        mm = pygame.Rect(self.width - 186, self.height - 126, 168, 110)
+        # Bottom-right Anchorage Station Mini-Map (shifted up when Touch Controls are active)
+        mm_y = (70 if config.USE_TOUCH_CONTROLS else self.height - 126)
+        mm = pygame.Rect(self.width - 186 - sx_pad, mm_y, 168, 110)
         self._panel(mm, border_col=config.UI_CYAN, fill=(10, 14, 24, 215), radius=10)
         self.surface.blit(self.f_small.render("BASE MAP", True, config.UI_CYAN), (mm.x + 10, mm.y + 6))
         sx_scale = (mm.w - 24) / (config.HUB_HALF_W * 2.0)
@@ -1063,6 +1086,30 @@ class HUD:
                 self._panel(tip, border_col=config.UI_GOLD, fill=(10, 14, 28, 248), radius=7)
                 tt = self.f_small.render(f"{md.get('name', mid)}  LV {mlv}/{md.get('max_lv', 5)}  —  {md.get('short', '')}", True, config.UI_GOLD)
                 self.surface.blit(tt, (tip.x + 10, tip.centery - tt.get_height() // 2))
+
+    def draw_exit_prompt(self, mouse_pos: tuple[int, int]) -> None:
+        """Confirmation modal before exiting Starlock Abyss."""
+        self.buttons.clear()
+        self.sliders.clear()
+        dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        dim.fill((4, 7, 16, 212))
+        self.surface.blit(dim, (0, 0))
+
+        mw, mh = 440, 210
+        rect = pygame.Rect((self.width - mw) // 2, (self.height - mh) // 2, mw, mh)
+        self._panel(rect, border_col=config.UI_CRIMSON, fill=(10, 15, 28, 252), radius=14)
+
+        hdr = self.f_h1.render("EXIT STARLOCK ABYSS?", True, config.UI_CRIMSON)
+        self.surface.blit(hdr, hdr.get_rect(centerx=rect.centerx, y=rect.y + 26))
+        sub = self.f_small.render("ALL PILOT PROGRESS & CHECKPOINTS ARE AUTO-SAVED", True, config.UI_MUTED)
+        self.surface.blit(sub, sub.get_rect(centerx=rect.centerx, y=rect.y + 66))
+        pygame.draw.line(self.surface, (42, 56, 86), (rect.x + 24, rect.y + 92), (rect.right - 24, rect.y + 92), 1)
+
+        bw = (mw - 60) // 2
+        b_cancel = pygame.Rect(rect.x + 22, rect.bottom - 66, bw, 44)
+        b_exit = pygame.Rect(b_cancel.right + 16, rect.bottom - 66, bw, 44)
+        self._button(b_cancel, "CANCEL", "cancel_quit", None, config.UI_CYAN, mouse_pos)
+        self._button(b_exit, "CONFIRM EXIT", "confirm_quit", None, config.UI_CRIMSON, mouse_pos)
 
     def draw_resume_prompt(self, save_data: dict, mouse_pos: tuple[int, int]) -> None:
         """Modal prompt asking whether to continue an auto-saved Campaign, Endless, or Hunt adventure."""
@@ -2454,8 +2501,9 @@ class HUD:
             ts = self.f_bold.render(ft.text, True, ft.col)
             self.surface.blit(ts, ts.get_rect(center=(int(sx), int(sy))))
 
-        # Top-left Combat Vitals Card (with Active Overheat / Pulse-Vent Rhythm Bar!)
-        tl = pygame.Rect(16, 16, 286, 134)
+        # Top-left Combat Vitals Card (notch safe-area aware!)
+        sx_pad = self.safe_x
+        tl = pygame.Rect(16 + sx_pad, 16, 286, 134)
         self._panel(tl, border_col=config.UI_GOLD if p.overcharge_timer > 0.0 else world.sector["accent_ui"], fill=(10, 14, 24, 218), radius=10)
         icons.draw_stat_bar(self.surface, tl.x + 14, tl.y + 14, 164, 14, p.hp / max(1.0, p.max_hp), config.UI_MINT)
         self.surface.blit(self.f_small.render(f"{int(p.hp)}/{int(p.max_hp)}", True, config.UI_TEXT), (tl.x + 186, tl.y + 14))
@@ -2498,7 +2546,7 @@ class HUD:
         # Hollow Sovereign Exo-Rig Integrity Bar (or Shattered status) below Vitals Card
         next_y = tl.bottom + 8
         if getattr(p, "exo_active", False):
-            eb = pygame.Rect(16, next_y, 286, 40)
+            eb = pygame.Rect(16 + sx_pad, next_y, 286, 40)
             if p.exo_broken or p.exo_hp <= 0.0:
                 self._panel(eb, border_col=config.UI_ORANGE, fill=(22, 12, 14, 218), radius=8)
                 self.surface.blit(self.f_bold.render("EXO-RIG SHATTERED", True, config.UI_ORANGE), (eb.x + 12, eb.y + 6))
@@ -2520,7 +2568,7 @@ class HUD:
 
         # Live Combo Multiplier Badge below Vitals Card!
         if p.combo_count > 0:
-            cb = pygame.Rect(16, next_y, 178, 42)
+            cb = pygame.Rect(16 + sx_pad, next_y, 178, 42)
             ccol = config.UI_GOLD if p.combo_mult >= 4.0 else (config.UI_ORANGE if p.combo_mult >= 2.0 else config.UI_CYAN)
             self._panel(cb, border_col=ccol, fill=(12, 16, 28, 215), radius=8)
             self.surface.blit(self.f_h2.render(f"x{p.combo_mult:.1f}", True, ccol), (cb.x + 12, cb.y + 4))
@@ -2528,7 +2576,7 @@ class HUD:
             icons.draw_stat_bar(self.surface, cb.x + 12, cb.y + 29, cb.w - 24, 5, p.combo_timer / 4.2, ccol)
 
         # Top-right Connected-Room Mini-Map WITH PULSING PLAYER DOT INDICATOR!
-        mm = pygame.Rect(self.width - 184, 16, 168, 130)
+        mm = pygame.Rect(self.width - 184 - sx_pad, 16, 168, 130)
         is_hunt = getattr(world, "sovereign_hunt_mode", False)
         self._panel(mm, border_col=config.UI_CRIMSON if (world.is_open_boss_arena or is_hunt) else world.sector["accent_ui"], fill=(10, 14, 24, 215), radius=10)
         if is_hunt:

@@ -13,7 +13,10 @@ import math
 import random
 
 from src import config
-from src.engine.renderer import Renderer2D
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.engine.renderer import Renderer2D
 from src.engine.vfx_art import draw_black_hole_portal, draw_bullet, draw_chamber_walls, draw_exo_rig_frame, draw_player_ship
 from src.game.data import SHIP_ORDER, compute_exo_rig_stats, compute_meta_bonuses, is_exo_rig_unlocked
 from src.game.entities import Bullet, FloatingText, Player

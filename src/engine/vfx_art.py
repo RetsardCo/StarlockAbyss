@@ -9,7 +9,10 @@ import math
 import random
 
 from src import config
-from src.engine.renderer import Renderer2D
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.engine.renderer import Renderer2D
 
 
 def _hsv_hdr(h: float, s: float = 0.88, v: float = 1.0, boost: float = 2.85) -> tuple[float, float, float]:

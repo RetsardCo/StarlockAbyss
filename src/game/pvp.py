@@ -17,7 +17,10 @@ from dataclasses import dataclass, field
 from src import config
 from src.engine.audio import SoundEngine
 from src.engine.camera import Camera
-from src.engine.renderer import Renderer2D
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.engine.renderer import Renderer2D
 from src.engine.vfx_art import draw_bullet, draw_chamber_walls, draw_player_ship
 from src.game.data import SHIPS, UPGRADES, compute_meta_bonuses
 from src.game.entities import Bullet, FloatingText
