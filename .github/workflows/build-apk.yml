@@ -39,7 +39,37 @@ jobs:
       - name: Install Buildozer & Cython
         run: |
           pip install --upgrade pip wheel setuptools
-          pip install "Cython==0.29.36" buildozer
+          pip install "Cython==0.29.36" "buildozer==1.6.0"
+
+      - name: Patch Buildozer to skip pre-release Android build-tools
+        # Buildozer 1.6.0 picks the newest build-tools listed by sdkmanager,
+        # including release candidates. It then passes the normalized version
+        # (e.g. "38.0.0rc2") back to sdkmanager, which only knows "38.0.0-rc2",
+        # so installation fails and aidl is never found. Ignore pre-releases so
+        # the newest stable build-tools are installed instead.
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import buildozer
+
+          path = Path(buildozer.__file__).parent / "targets" / "android.py"
+          src = path.read_text()
+          old = "            build_tools_versions.append(parse(version))"
+          new = (
+              "            parsed_version = parse(version)\n"
+              "            if not parsed_version.is_prerelease:\n"
+              "                build_tools_versions.append(parsed_version)"
+          )
+          if old in src:
+              path.write_text(src.replace(old, new, 1))
+              print("Patched Buildozer to ignore pre-release Android build-tools.")
+          elif "parsed_version.is_prerelease" in src:
+              print("Buildozer pre-release build-tools patch already applied.")
+          else:
+              raise SystemExit(
+                  "Buildozer build-tools parser changed; update the workflow patch."
+              )
+          PY
 
       - name: Cache Buildozer Global SDK/NDK & Local Build Artifacts
         uses: actions/cache@v4
